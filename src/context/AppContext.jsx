@@ -79,7 +79,11 @@ export function AppProvider({ children }) {
   }, []);
 
   useEffect(() => {
-    localStorage.setItem(CART_KEY, JSON.stringify(cart));
+    try {
+      localStorage.setItem(CART_KEY, JSON.stringify(cart));
+    } catch {
+      // Ignore storage errors when localStorage is restricted.
+    }
   }, [cart]);
 
   const showToast = (message) => {
