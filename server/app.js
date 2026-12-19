@@ -2,6 +2,11 @@ import express from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import api from './api.js';
+import {
+  createDynamicApiCompressionMiddleware,
+  createPrecompressedStaticMiddleware,
+  createSpaFallbackHandler,
+} from './compression.js';
 import { createStatValidatedCache } from './fileCache.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -9,7 +14,6 @@ const DIST = path.join(__dirname, '..', 'dist');
 
 export function createApp({ distDir = DIST, apiRouter = api, fsPromises } = {}) {
   const htmlCache = createStatValidatedCache(fsPromises);
-  const indexHtmlPath = path.join(distDir, 'index.html');
 
   const app = express();
 
@@ -21,15 +25,13 @@ export function createApp({ distDir = DIST, apiRouter = api, fsPromises } = {}) 
     next();
   });
 
-  app.use('/api', apiRouter);
+  app.use('/api', createDynamicApiCompressionMiddleware({ threshold: 1024 }), apiRouter);
 
+  app.use(createPrecompressedStaticMiddleware(distDir));
   app.use(express.static(distDir, { etag: false, lastModified: false, cacheControl: false, index: false }));
 
   // Single-page app: every other route is rendered in the browser.
-  app.get('/{*path}', async (req, res) => {
-    const html = await htmlCache.get(indexHtmlPath);
-    res.type('html').send(html);
-  });
+  app.get('/{*path}', createSpaFallbackHandler(distDir, { htmlCache, fsPromises }));
 
   return app;
 }
