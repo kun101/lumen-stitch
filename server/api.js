@@ -76,9 +76,13 @@ export function createApiRouter({ dataDir = DATA, fsPromises } = {}) {
     return byProduct.get(productId) || [];
   }
 
-  function withRatings(product, reviewsIndex) {
+  function withRatings(product, reviewsIndex, { summary = false } = {}) {
     const reviews = reviewsIndex.byProduct.get(product.id) || [];
     const rating = reviews.length ? Math.round(_.meanBy(reviews, 'rating') * 10) / 10 : 0;
+    if (summary) {
+      const { priceHistory: _priceHistory, ...rest } = product;
+      return { ...rest, rating, reviewCount: reviews.length };
+    }
     return { ...product, rating, reviewCount: reviews.length, reviews };
   }
 
@@ -121,8 +125,10 @@ export function createApiRouter({ dataDir = DATA, fsPromises } = {}) {
 
   router.get('/products', async (req, res) => {
     const [products, reviewsIndex] = await Promise.all([readJSON('products.json'), loadReviewsIndex()]);
-    let list = products.map((product) => withRatings(product, reviewsIndex));
-    const { q, category, sort = 'featured', minPrice, maxPrice } = req.query;
+    const { q, category, sort = 'featured', minPrice, maxPrice, fields } = req.query;
+    const summary = fields === 'summary' || req.get('x-fields') === 'summary';
+    res.vary('X-Fields');
+    let list = products.map((product) => withRatings(product, reviewsIndex, { summary }));
     if (q) list = list.filter((p) => matches(p, String(q)));
     if (category) {
       const cats = String(category).split(',');

@@ -34,7 +34,7 @@ export function AppProvider({ children }) {
       .then((cfg) => {
         if (!cancelled) setConfig(cfg);
       });
-    const productsPromise = fetch('/api/products')
+    const productsPromise = fetch('/api/products', { headers: { 'X-Fields': 'summary' } })
       .then((r) => r.json())
       .then((catalogue) => {
         if (!cancelled) {
