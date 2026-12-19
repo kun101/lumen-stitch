@@ -26,26 +26,65 @@ function tokenize(text) {
   return text.toLowerCase().split(/[^a-z']+/).filter((w) => w && !STOP_WORDS.has(w));
 }
 
+const EMPTY_VECTOR = Object.freeze({ vector: Object.create(null), keys: [], normSq: 0, norm: 0 });
+
+const RELATED_FIELDS = [
+  'id',
+  'slug',
+  'title',
+  'artist',
+  'category',
+  'prices',
+  'image',
+  'imageWidth',
+  'imageHeight',
+  'rating',
+  'reviewCount',
+  'createdAt',
+  'featured',
+];
+
 function wordVector(reviews) {
-  const v = {};
-  for (const r of reviews) for (const w of tokenize(`${r.title} ${r.body}`)) v[w] = (v[w] || 0) + 1;
-  return v;
+  const vector = Object.create(null);
+  for (const r of reviews) {
+    for (const w of tokenize(`${r.title} ${r.body}`)) {
+      vector[w] = (vector[w] || 0) + 1;
+    }
+  }
+  const keys = Object.keys(vector);
+  let normSq = 0;
+  for (let i = 0; i < keys.length; i += 1) {
+    const count = vector[keys[i]];
+    normSq += count * count;
+  }
+  return { vector, keys, normSq, norm: Math.sqrt(normSq) };
 }
 
 function cosine(a, b) {
-  let dot = 0, na = 0, nb = 0;
-  for (const k in a) { na += a[k] * a[k]; if (b[k]) dot += a[k] * b[k]; }
-  for (const k in b) nb += b[k] * b[k];
-  return na && nb ? dot / Math.sqrt(na * nb) : 0;
+  if (!a || !b || !a.normSq || !b.normSq) return 0;
+  const [smaller, larger] = a.keys.length <= b.keys.length ? [a, b] : [b, a];
+  const smallerVec = smaller.vector;
+  const largerVec = larger.vector;
+  let dot = 0;
+  for (let i = 0; i < smaller.keys.length; i += 1) {
+    const k = smaller.keys[i];
+    const bv = largerVec[k];
+    if (bv) dot += smallerVec[k] * bv;
+  }
+  return dot / Math.sqrt(a.normSq * b.normSq);
 }
 
-function jaccard(a, b) {
-  const A = new Set(a), B = new Set(b);
-  const inter = [...A].filter((x) => B.has(x)).length;
-  return inter / new Set([...a, ...b]).size;
+function jaccardSets(setA, setB) {
+  const [smaller, larger] = setA.size <= setB.size ? [setA, setB] : [setB, setA];
+  let inter = 0;
+  for (const tag of smaller) {
+    if (larger.has(tag)) inter += 1;
+  }
+  const union = setA.size + setB.size - inter;
+  return union ? inter / union : 0;
 }
 
-function indexReviews(raw) {
+function indexReviews(raw, onWordVector) {
   const allReviews = JSON.parse(raw);
   const byProduct = new Map();
   for (const review of allReviews) {
@@ -59,46 +98,99 @@ function indexReviews(raw) {
   const wordVectors = new Map();
   for (const [productId, list] of byProduct) {
     list.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id));
+    if (onWordVector) onWordVector(productId);
     wordVectors.set(productId, wordVector(list));
   }
   return { byProduct, wordVectors };
 }
 
-export function createApiRouter({ dataDir = DATA, fsPromises } = {}) {
+export function createApiRouter({ dataDir = DATA, fsPromises, onWordVector, onRelatedComputed } = {}) {
   const fileCache = createStatValidatedCache(fsPromises);
   const readJSON = (name) => fileCache.get(path.join(dataDir, name), JSON.parse);
 
   // The support team edits reviews directly on disk, so validate file stats on each request.
-  const loadReviewsIndex = () => fileCache.get(path.join(dataDir, 'reviews.json'), indexReviews);
+  const loadReviewsIndex = () =>
+    fileCache.get(path.join(dataDir, 'reviews.json'), (raw) => indexReviews(raw, onWordVector));
 
   async function getReviews(productId, reviewsIndex) {
     const { byProduct } = reviewsIndex || (await loadReviewsIndex());
     return byProduct.get(productId) || [];
   }
 
-  function withRatings(product, reviewsIndex, { summary = false } = {}) {
+  function withRatings(product, reviewsIndex) {
     const reviews = reviewsIndex.byProduct.get(product.id) || [];
     const rating = reviews.length ? Math.round(_.meanBy(reviews, 'rating') * 10) / 10 : 0;
-    if (summary) {
-      const { priceHistory: _priceHistory, ...rest } = product;
-      return { ...rest, rating, reviewCount: reviews.length };
-    }
     return { ...product, rating, reviewCount: reviews.length, reviews };
+  }
+
+  let slugCache = null;
+  function getProductsBySlug(products) {
+    if (slugCache && slugCache.productsRef === products) {
+      return slugCache.bySlug;
+    }
+    const bySlug = new Map();
+    for (const p of products) {
+      bySlug.set(p.slug, p);
+    }
+    slugCache = { productsRef: products, bySlug };
+    return bySlug;
+  }
+
+  let derivedCache = null;
+  function getDerivedCatalogue(products, reviewsIndex) {
+    if (
+      derivedCache &&
+      derivedCache.productsRef === products &&
+      derivedCache.reviewsIndexRef === reviewsIndex
+    ) {
+      return derivedCache;
+    }
+    const ratedProducts = products.map((product) => withRatings(product, reviewsIndex));
+    const summaryProducts = ratedProducts.map(({ reviews: _reviews, priceHistory: _priceHistory, ...rest }) => rest);
+    const byId = new Map();
+    const tagSets = new Map();
+    for (const p of ratedProducts) {
+      byId.set(p.id, p);
+      tagSets.set(p.id, new Set(p.tags));
+    }
+    derivedCache = {
+      productsRef: products,
+      reviewsIndexRef: reviewsIndex,
+      ratedProducts,
+      summaryProducts,
+      byId,
+      tagSets,
+      relatedById: new Map(),
+    };
+    return derivedCache;
   }
 
   // "Customers also liked": tag overlap plus similarity of what reviewers wrote.
   // Scores are rounded to 6 decimals; ties are broken by product id.
-  function related(product, all, reviewsIndex) {
-    const productVector = reviewsIndex.wordVectors.get(product.id) || {};
-    return all
+  function computeRelated(product, derived, reviewsIndex) {
+    if (onRelatedComputed) onRelatedComputed(product.id);
+    const productTagSet = derived.tagSets.get(product.id) || new Set(product.tags);
+    const productVector = reviewsIndex.wordVectors.get(product.id) || EMPTY_VECTOR;
+    return derived.ratedProducts
       .filter((p) => p.id !== product.id)
       .map((p) => {
-        const score = 0.6 * jaccard(product.tags, p.tags) + 0.4 * cosine(productVector, reviewsIndex.wordVectors.get(p.id) || {});
+        const peerTagSet = derived.tagSets.get(p.id) || new Set(p.tags);
+        const peerVector = reviewsIndex.wordVectors.get(p.id) || EMPTY_VECTOR;
+        const score = 0.6 * jaccardSets(productTagSet, peerTagSet) + 0.4 * cosine(productVector, peerVector);
         return { p, score: Math.round(score * 1e6) / 1e6 };
       })
       .sort((a, b) => b.score - a.score || a.p.id.localeCompare(b.p.id))
       .slice(0, 4)
-      .map(({ p }) => _.pick(p, ['id', 'slug', 'title', 'artist', 'category', 'prices', 'image', 'imageWidth', 'imageHeight', 'rating', 'reviewCount', 'createdAt', 'featured']));
+      .map(({ p }) => _.pick(p, RELATED_FIELDS));
+  }
+
+  function getRelated(product, derived, reviewsIndex) {
+    let list = derived.relatedById.get(product.id);
+    if (!list) {
+      list = computeRelated(product, derived, reviewsIndex);
+      derived.relatedById.set(product.id, list);
+    }
+    return list;
   }
 
   const router = Router();
@@ -128,7 +220,8 @@ export function createApiRouter({ dataDir = DATA, fsPromises } = {}) {
     const { q, category, sort = 'featured', minPrice, maxPrice, fields } = req.query;
     const summary = fields === 'summary' || req.get('x-fields') === 'summary';
     res.vary('X-Fields');
-    let list = products.map((product) => withRatings(product, reviewsIndex, { summary }));
+    const derived = getDerivedCatalogue(products, reviewsIndex);
+    let list = summary ? derived.summaryProducts : derived.ratedProducts;
     if (q) list = list.filter((p) => matches(p, String(q)));
     if (category) {
       const cats = String(category).split(',');
@@ -141,11 +234,13 @@ export function createApiRouter({ dataDir = DATA, fsPromises } = {}) {
   });
 
   router.get('/products/:slug', async (req, res) => {
-    const [products, reviewsIndex] = await Promise.all([readJSON('products.json'), loadReviewsIndex()]);
-    const ratedProducts = products.map((product) => withRatings(product, reviewsIndex));
-    const product = ratedProducts.find((p) => p.slug === req.params.slug);
-    if (!product) return res.status(404).json({ error: 'Product not found' });
-    res.json({ ...product, related: related(product, ratedProducts, reviewsIndex) });
+    const products = await readJSON('products.json');
+    const rawProduct = getProductsBySlug(products).get(req.params.slug);
+    if (!rawProduct) return res.status(404).json({ error: 'Product not found' });
+    const reviewsIndex = await loadReviewsIndex();
+    const derived = getDerivedCatalogue(products, reviewsIndex);
+    const product = derived.byId.get(rawProduct.id);
+    res.json({ ...product, related: getRelated(product, derived, reviewsIndex) });
   });
 
   router.get('/testimonials', async (req, res) => {
@@ -204,7 +299,11 @@ export function createApiRouter({ dataDir = DATA, fsPromises } = {}) {
   router.use((req, res) => res.status(404).json({ error: 'Not found' }));
 
   router.getReviews = getReviews;
-  router.clearCache = () => fileCache.clear();
+  router.clearCache = () => {
+    fileCache.clear();
+    slugCache = null;
+    derivedCache = null;
+  };
 
   return router;
 }

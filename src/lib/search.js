@@ -48,39 +48,65 @@ export function sortProducts(list, sort) {
 }
 
 function levenshtein(a, b) {
-  const dp = [];
-  for (let i = 0; i <= a.length; i++) {
-    dp.push([]);
-    for (let j = 0; j <= b.length; j++) dp[i].push(i === 0 ? j : j === 0 ? i : 0);
-  }
-  for (let i = 1; i <= a.length; i++) {
-    for (let j = 1; j <= b.length; j++) {
-      dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  const m = a.length;
+  const n = b.length;
+  if (m === 0) return n;
+  if (n === 0) return m;
+  let prev = new Array(n + 1);
+  let curr = new Array(n + 1);
+  for (let j = 0; j <= n; j++) prev[j] = j;
+  for (let i = 1; i <= m; i++) {
+    curr[0] = i;
+    const ca = a.charCodeAt(i - 1);
+    for (let j = 1; j <= n; j++) {
+      const cost = ca === b.charCodeAt(j - 1) ? 0 : 1;
+      const del = prev[j] + 1;
+      const ins = curr[j - 1] + 1;
+      const sub = prev[j - 1] + cost;
+      curr[j] = del < ins ? (del < sub ? del : sub) : (ins < sub ? ins : sub);
     }
+    const tmp = prev;
+    prev = curr;
+    curr = tmp;
   }
-  return dp[a.length][b.length];
+  return prev[n];
+}
+
+const vocabCache = new WeakMap();
+
+function getVocabulary(products) {
+  let words = vocabCache.get(products);
+  if (!words) {
+    words = [
+      ...new Set(
+        products
+          .flatMap((p) => `${p.title} ${p.artist} ${p.tags.join(' ')} ${p.description}`.toLowerCase().split(/[^a-z]+/))
+          .filter((w) => w.length >= 3),
+      ),
+    ].sort();
+    vocabCache.set(products, words);
+  }
+  return words;
 }
 
 // "Did you mean …?" — the closest word from titles, artists, tags and descriptions.
 // Ties are broken alphabetically. Returns null when nothing is reasonably close.
 export function suggestTerm(query, products) {
   const q = query.trim().toLowerCase();
-  if (q.length < 3) return null;
-  const words = [
-    ...new Set(
-      products
-        .flatMap((p) => `${p.title} ${p.artist} ${p.tags.join(' ')} ${p.description}`.toLowerCase().split(/[^a-z]+/))
-        .filter((w) => w.length >= 3),
-    ),
-  ].sort();
+  if (q.length < 3 || !Array.isArray(products) || products.length === 0) return null;
+  const words = getVocabulary(products);
+  const maxDistance = Math.max(1, Math.floor(q.length / 3));
   let best = null;
   let bestDistance = Infinity;
   for (const word of words) {
+    const lenDiff = Math.abs(word.length - q.length);
+    if (lenDiff > maxDistance || lenDiff >= bestDistance) continue;
     const d = levenshtein(q, word);
     if (d < bestDistance) {
       best = word;
       bestDistance = d;
+      if (bestDistance === 0) break;
     }
   }
-  return bestDistance <= Math.max(1, Math.floor(q.length / 3)) ? best : null;
+  return bestDistance <= maxDistance ? best : null;
 }

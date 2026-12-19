@@ -1,24 +1,34 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { useApp } from '../context/AppContext.jsx';
 import Icon from './Icon.jsx';
 
 const DISMISSED_KEY = 'lumen-promo-dismissed';
+const DEFAULT_PROMO = {
+  text: 'Free shipping on orders over $100. New customers save 10% with code',
+  code: 'LUMEN10',
+};
+
+function isPromoVisible() {
+  try {
+    return localStorage.getItem(DISMISSED_KEY) !== '1';
+  } catch {
+    return true;
+  }
+}
 
 export default function PromoBanner() {
   const { config } = useApp();
-  const [visible, setVisible] = useState(false);
+  const [visible, setVisible] = useState(isPromoVisible);
+  const promo = config === null ? DEFAULT_PROMO : config.promo;
 
-  useEffect(() => {
-    if (localStorage.getItem(DISMISSED_KEY) === '1') return undefined;
-    // Wait for the page to settle before showing the promotion.
-    const timer = setTimeout(() => setVisible(true), 600);
-    return () => clearTimeout(timer);
-  }, []);
-
-  if (!visible || !config?.promo) return null;
+  if (!visible || !promo) return null;
 
   const dismiss = () => {
-    localStorage.setItem(DISMISSED_KEY, '1');
+    try {
+      localStorage.setItem(DISMISSED_KEY, '1');
+    } catch {
+      // Ignore storage errors so dismissal still works for the current session.
+    }
     setVisible(false);
   };
 
@@ -27,7 +37,7 @@ export default function PromoBanner() {
       <div className="container d-flex align-items-center justify-content-center gap-2">
         <Icon name="truck-fast" />
         <span>
-          {config.promo.text} <strong>{config.promo.code}</strong>
+          {promo.text} <strong>{promo.code}</strong>
         </span>
         <button type="button" className="promo-dismiss" aria-label="Dismiss promotion" data-testid="promo-dismiss" onClick={dismiss}>
           <Icon name="xmark" />
