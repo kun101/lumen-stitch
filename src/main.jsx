@@ -11,8 +11,10 @@ import 'moment/min/locales';
 
 import App from './App.jsx';
 import { AppProvider } from './context/AppContext.jsx';
+import { initVendorScripts } from './lib/vendorLoader.js';
 
 moment.locale('en');
+initVendorScripts();
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <BrowserRouter>

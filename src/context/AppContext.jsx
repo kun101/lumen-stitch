@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import _ from 'lodash';
+import { trackEvent } from '../lib/analytics.js';
 
 const AppContext = createContext(null);
 export const useApp = () => useContext(AppContext);
@@ -68,7 +69,7 @@ export function AppProvider({ children }) {
       else next.push({ productId: product.id, slug: product.slug, title: product.title, image: product.image, size, price: product.prices[size], quantity });
       return next;
     });
-    window.pulse.track('add_to_cart', { productId: product.id, size, quantity });
+    trackEvent('add_to_cart', { productId: product.id, size, quantity });
     showToast(`Added “${product.title}” (${size}) to your cart`);
   };
 
