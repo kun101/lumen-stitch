@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import moment from 'moment';
 import Icon from './Icon.jsx';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -84,7 +83,7 @@ export default function Footer() {
             <Newsletter />
           </div>
         </div>
-        <p className="footer-legal">© {moment().format('YYYY')} Lumen Prints. All rights reserved.</p>
+        <p className="footer-legal">© {new Date().getFullYear()} Lumen Prints. All rights reserved.</p>
       </div>
     </footer>
   );

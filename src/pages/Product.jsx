@@ -1,15 +1,30 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import Chart from 'chart.js/auto';
-import moment from 'moment';
-import _ from 'lodash';
+import {
+  CategoryScale,
+  Chart,
+  Filler,
+  LinearScale,
+  LineController,
+  LineElement,
+  PointElement,
+} from 'chart.js';
 import { useApp } from '../context/AppContext.jsx';
 import ProductCard from '../components/ProductCard.jsx';
 import Stars from '../components/Stars.jsx';
 import Icon from '../components/Icon.jsx';
 import NotFound from './NotFound.jsx';
-import { CATEGORY_LABELS, SIZE_LABELS, formatPrice, longDate, timeAgo } from '../lib/format.js';
+import { CATEGORY_LABELS, SIZE_LABELS, formatPrice, longDate, shortDate, timeAgo } from '../lib/format.js';
 import { useReveal } from '../lib/useReveal.js';
+
+Chart.register(
+  LineController,
+  LineElement,
+  PointElement,
+  CategoryScale,
+  LinearScale,
+  Filler,
+);
 
 function PriceHistory({ history }) {
   const canvas = useRef(null);
@@ -17,7 +32,7 @@ function PriceHistory({ history }) {
     const chart = new Chart(canvas.current, {
       type: 'line',
       data: {
-        labels: history.map((h) => moment(h.date).format('MMM D')),
+        labels: history.map((h) => shortDate(h.date)),
         datasets: [{
           data: history.map((h) => h.price),
           borderColor: '#c2502b',
@@ -99,7 +114,10 @@ export default function Product() {
   }
   if (product === null) return <NotFound />;
 
-  const histogram = _.groupBy(product.reviews, 'rating');
+  const histogram = product.reviews.reduce((acc, review) => {
+    (acc[review.rating] ??= []).push(review);
+    return acc;
+  }, {});
   const reviews = showAll ? product.reviews : product.reviews.slice(0, 5);
   const soldPct = Math.round((product.edition.sold / product.edition.size) * 100);
 

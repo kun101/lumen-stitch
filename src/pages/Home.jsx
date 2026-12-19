@@ -1,10 +1,10 @@
 import React, { useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
-import _ from 'lodash';
 import { useApp } from '../context/AppContext.jsx';
 import ProductCard from '../components/ProductCard.jsx';
 import Icon from '../components/Icon.jsx';
 import { CATEGORY_LABELS, formatPrice } from '../lib/format.js';
+import { sortProducts } from '../lib/search.js';
 import { useReveal } from '../lib/useReveal.js';
 
 function Hero({ hero }) {
@@ -76,7 +76,7 @@ export default function Home() {
   }, []);
 
   const featured = products.filter((p) => p.featured);
-  const newest = _.orderBy(products, ['createdAt', 'id'], ['desc', 'asc']).slice(0, 8);
+  const newest = sortProducts(products, 'newest').slice(0, 8);
   const categories = Object.keys(CATEGORY_LABELS).map((key) => ({
     key,
     label: CATEGORY_LABELS[key],
