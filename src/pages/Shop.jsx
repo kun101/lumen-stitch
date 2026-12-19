@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useApp } from '../context/AppContext.jsx';
 import ProductCard from '../components/ProductCard.jsx';
@@ -13,7 +13,11 @@ export default function Shop() {
   useReveal();
 
   const query = params.get('q') || '';
-  const categories = (params.get('cat') || '').split(',').filter((c) => CATEGORY_LABELS[c]);
+  const catParam = params.get('cat') || '';
+  const categories = useMemo(
+    () => catParam.split(',').filter((c) => CATEGORY_LABELS[c]),
+    [catParam],
+  );
   const price = PRICE_RANGES[params.get('price')] ? params.get('price') : 'any';
   const sort = SORT_OPTIONS[params.get('sort')] ? params.get('sort') : 'featured';
 
@@ -35,11 +39,23 @@ export default function Shop() {
     update({ cat: next.join(',') });
   };
 
-  const results = sortProducts(
-    products.filter((p) => matchesQuery(p, query) && (!categories.length || categories.includes(p.category)) && PRICE_RANGES[price].test(p)),
-    sort,
+  const results = useMemo(
+    () =>
+      sortProducts(
+        products.filter(
+          (p) =>
+            matchesQuery(p, query) &&
+            (!categories.length || categories.includes(p.category)) &&
+            PRICE_RANGES[price].test(p),
+        ),
+        sort,
+      ),
+    [products, query, categories, price, sort],
   );
-  const suggestion = suggestTerm(query, products);
+  const suggestion = useMemo(
+    () => (results.length === 0 ? suggestTerm(query, products) : null),
+    [results.length, query, products],
+  );
 
   return (
     <div className="container shop">
