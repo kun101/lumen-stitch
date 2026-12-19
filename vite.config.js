@@ -32,6 +32,7 @@ export default defineConfig({
   plugins: [react(), purgeBootstrapCss()],
   build: {
     outDir: 'dist',
+    emptyOutDir: false,
   },
   server: {
     // `npm run dev` serves the UI; run `npm run build && npm start` in another terminal for the API.

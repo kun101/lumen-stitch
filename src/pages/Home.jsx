@@ -1,22 +1,28 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { useApp } from '../context/AppContext.jsx';
 import ProductCard from '../components/ProductCard.jsx';
 import Icon from '../components/Icon.jsx';
 import { CATEGORY_LABELS, formatPrice } from '../lib/format.js';
+import { AVATAR_WIDTHS, HERO_WIDTHS, PRODUCT_WIDTHS, webpSrcSet } from '../lib/images.js';
 import { sortProducts } from '../lib/search.js';
 import { useReveal } from '../lib/useReveal.js';
 
 function Hero({ hero }) {
-  const ref = useRef(null);
-  // Set the artwork after mount so the headline paints first.
-  useEffect(() => {
-    if (hero?.image && ref.current) {
-      ref.current.style.backgroundImage = `url(${hero.image})`;
-    }
-  }, [hero?.image]);
+  const heroImage = hero?.image || '/images/hero.png';
   return (
-    <section className="hero" ref={ref} data-testid="hero">
+    <section className="hero" data-testid="hero">
+      <img
+        src={heroImage}
+        srcSet={webpSrcSet(heroImage, HERO_WIDTHS)}
+        sizes="100vw"
+        alt=""
+        width={2400}
+        height={1300}
+        fetchPriority="high"
+        decoding="sync"
+        className="hero-bg"
+      />
       <div className="container">
         {hero && (
           <div className="hero-copy">
@@ -44,7 +50,19 @@ function FeaturedCarousel({ products }) {
         <div key={p.id} className={`carousel-slide ${i === index ? 'active' : ''}`} aria-hidden={i !== index} data-testid="carousel-slide">
           <div className="row align-items-center g-5">
             <div className="col-md-6">
-              <img src={p.image} alt={p.title} className="carousel-image" />
+              {i === index && (
+                <img
+                  src={p.image}
+                  srcSet={webpSrcSet(p.image, PRODUCT_WIDTHS)}
+                  sizes="(max-width: 767px) 100vw, 50vw"
+                  alt={p.title}
+                  width={p.imageWidth || 1200}
+                  height={p.imageHeight || 1200}
+                  loading="lazy"
+                  decoding="async"
+                  className="carousel-image"
+                />
+              )}
             </div>
             <div className="col-md-6">
               <p className="carousel-category">{CATEGORY_LABELS[p.category]}</p>
@@ -119,7 +137,16 @@ export default function Home() {
               <div className="col-md-4" key={c.key}>
                 <Link to={`/shop?cat=${c.key}`} className="category-tile reveal" data-testid={`category-tile-${c.key}`}>
                   {c.cover ? (
-                    <img src={c.cover.image} alt="" />
+                    <img
+                      src={c.cover.image}
+                      srcSet={webpSrcSet(c.cover.image, PRODUCT_WIDTHS)}
+                      sizes="(max-width: 767px) 100vw, 33vw"
+                      alt=""
+                      width={c.cover.imageWidth || 1200}
+                      height={c.cover.imageHeight || 1200}
+                      loading="lazy"
+                      decoding="async"
+                    />
                   ) : (
                     <div style={{ width: '100%', aspectRatio: '4 / 3', background: 'var(--paper)' }} aria-hidden="true" />
                   )}
@@ -187,7 +214,17 @@ export default function Home() {
                 <figure className="testimonial reveal">
                   <blockquote>“{t.quote}”</blockquote>
                   <figcaption>
-                    <img src={t.avatar} alt="" className="testimonial-avatar" />
+                    <img
+                      src={t.avatar}
+                      srcSet={webpSrcSet(t.avatar, AVATAR_WIDTHS)}
+                      sizes="56px"
+                      alt=""
+                      width={56}
+                      height={56}
+                      loading="lazy"
+                      decoding="async"
+                      className="testimonial-avatar"
+                    />
                     <span>
                       <strong>{t.name}</strong>
                       <small>{t.location}</small>

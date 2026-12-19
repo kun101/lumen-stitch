@@ -15,6 +15,7 @@ import Stars from '../components/Stars.jsx';
 import Icon from '../components/Icon.jsx';
 import NotFound from './NotFound.jsx';
 import { CATEGORY_LABELS, SIZE_LABELS, formatPrice, longDate, shortDate, timeAgo } from '../lib/format.js';
+import { PRODUCT_WIDTHS, ROOM_WIDTHS, webpSrcSet } from '../lib/images.js';
 import { useReveal } from '../lib/useReveal.js';
 
 Chart.register(
@@ -132,7 +133,18 @@ export default function Product() {
       <div className="row g-5">
         <div className="col-lg-7">
           <div className="product-media">
-            <img src={product.image} alt={product.title} className="product-main-image" data-testid="product-image" />
+            <img
+              src={product.image}
+              srcSet={webpSrcSet(product.image, PRODUCT_WIDTHS)}
+              sizes="(max-width: 991px) 100vw, 58vw"
+              alt={product.title}
+              width={product.imageWidth || 1200}
+              height={product.imageHeight || 1200}
+              fetchPriority="high"
+              decoding="sync"
+              className="product-main-image"
+              data-testid="product-image"
+            />
           </div>
         </div>
         <div className="col-lg-5">
@@ -212,8 +224,28 @@ export default function Product() {
       <section className="product-section">
         <h2>See it on a wall</h2>
         <div className="room-preview" data-testid="room-preview">
+          <img
+            src="/images/room.png"
+            srcSet={webpSrcSet('/images/room.png', ROOM_WIDTHS)}
+            sizes="(max-width: 767px) 100vw, 1140px"
+            alt=""
+            width={2000}
+            height={1300}
+            loading="lazy"
+            decoding="async"
+            className="room-bg"
+          />
           <div className="room-frame">
-            <img src={product.image} alt={`${product.title} framed on a living room wall`} />
+            <img
+              src={product.image}
+              srcSet={webpSrcSet(product.image, PRODUCT_WIDTHS)}
+              sizes="22vw"
+              alt={`${product.title} framed on a living room wall`}
+              width={product.imageWidth || 1200}
+              height={product.imageHeight || 1200}
+              loading="lazy"
+              decoding="async"
+            />
           </div>
         </div>
       </section>

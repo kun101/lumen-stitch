@@ -2,6 +2,7 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { useApp } from '../context/AppContext.jsx';
 import { formatPrice, isNewArrival } from '../lib/format.js';
+import { PRODUCT_WIDTHS, webpSrcSet } from '../lib/images.js';
 import Stars from './Stars.jsx';
 
 export default function ProductCard({ product }) {
@@ -12,7 +13,17 @@ export default function ProductCard({ product }) {
     <article className="product-card reveal" data-testid="product-card" data-slug={product.slug}>
       <Link to={`/product/${product.slug}`} className="product-card-link">
         <div className="product-card-media">
-          <img src={product.image} alt={product.title} data-testid="product-image" />
+          <img
+            src={product.image}
+            srcSet={webpSrcSet(product.image, PRODUCT_WIDTHS)}
+            sizes="(max-width: 767px) 50vw, (max-width: 991px) 33vw, 25vw"
+            alt={product.title}
+            width={product.imageWidth || 1200}
+            height={product.imageHeight || 1200}
+            loading="lazy"
+            decoding="async"
+            data-testid="product-image"
+          />
           {isNew && <span className="badge-new">New</span>}
         </div>
         <div className="product-card-body">

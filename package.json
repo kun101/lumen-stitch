@@ -9,7 +9,7 @@
   },
   "scripts": {
     "dev": "vite",
-    "build": "vite build && node scripts/precompress.mjs",
+    "build": "node scripts/build-images.mjs && vite build && node scripts/precompress.mjs",
     "start": "node server/index.js",
     "test": "playwright test",
     "perf": "node scripts/perf.mjs"
@@ -31,6 +31,7 @@
     "chrome-launcher": "^1.2.3",
     "lighthouse": "^13.9.1",
     "purgecss": "^9.1.0",
+    "sharp": "^0.35.6",
     "vite": "^8.4.4"
   }
 }
