@@ -1,8 +1,8 @@
 import React, { useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import _ from 'lodash';
 import { useApp } from '../context/AppContext.jsx';
 import ProductCard from '../components/ProductCard.jsx';
+import Icon from '../components/Icon.jsx';
 import { CATEGORY_LABELS } from '../lib/format.js';
 import { PRICE_RANGES, SORT_OPTIONS, matchesQuery, sortProducts, suggestTerm } from '../lib/search.js';
 import { useReveal } from '../lib/useReveal.js';
@@ -35,13 +35,11 @@ export default function Shop() {
     update({ cat: next.join(',') });
   };
 
-  // Work on a copy so sorting never mutates the shared catalogue.
-  const all = _.cloneDeep(products);
   const results = sortProducts(
-    all.filter((p) => matchesQuery(p, query) && (!categories.length || categories.includes(p.category)) && PRICE_RANGES[price].test(p)),
+    products.filter((p) => matchesQuery(p, query) && (!categories.length || categories.includes(p.category)) && PRICE_RANGES[price].test(p)),
     sort,
   );
-  const suggestion = suggestTerm(query, all);
+  const suggestion = suggestTerm(query, products);
 
   return (
     <div className="container shop">
@@ -54,7 +52,7 @@ export default function Shop() {
           <div className="filters">
             <label htmlFor="search" className="filter-heading">Search</label>
             <div className="search-box">
-              <i className="fa-solid fa-magnifying-glass" aria-hidden="true" />
+              <Icon name="magnifying-glass" />
               <input
                 id="search"
                 type="search"
