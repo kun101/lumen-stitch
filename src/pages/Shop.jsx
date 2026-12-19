@@ -8,7 +8,7 @@ import { PRICE_RANGES, SORT_OPTIONS, matchesQuery, sortProducts, suggestTerm } f
 import { useReveal } from '../lib/useReveal.js';
 
 export default function Shop() {
-  const { products } = useApp();
+  const { products, productsLoaded } = useApp();
   const [params, setParams] = useSearchParams();
   useReveal();
 
@@ -106,7 +106,7 @@ export default function Shop() {
         <section className="col-lg-9">
           <div className="results-bar">
             <p data-testid="results-count" aria-live="polite">
-              {results.length} {results.length === 1 ? 'print' : 'prints'}
+              {!productsLoaded ? 'Loading prints…' : `${results.length} ${results.length === 1 ? 'print' : 'prints'}`}
             </p>
             <label className="sort-label">
               Sort by
@@ -118,7 +118,12 @@ export default function Shop() {
             </label>
           </div>
 
-          {results.length === 0 ? (
+          {!productsLoaded ? (
+            <div className="page-spinner" role="status">
+              <div className="spinner-border" aria-hidden="true" />
+              <span className="visually-hidden">Loading prints…</span>
+            </div>
+          ) : results.length === 0 ? (
             <div className="empty-results" data-testid="no-results">
               <p>No prints match “{query}”.</p>
               {suggestion && (

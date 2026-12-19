@@ -10,18 +10,22 @@ function Hero({ hero }) {
   const ref = useRef(null);
   // Set the artwork after mount so the headline paints first.
   useEffect(() => {
-    ref.current.style.backgroundImage = `url(${hero.image})`;
-  }, [hero.image]);
+    if (hero?.image && ref.current) {
+      ref.current.style.backgroundImage = `url(${hero.image})`;
+    }
+  }, [hero?.image]);
   return (
     <section className="hero" ref={ref} data-testid="hero">
       <div className="container">
-        <div className="hero-copy">
-          <h1>{hero.title}</h1>
-          <p className="lead">{hero.subtitle}</p>
-          <Link to="/shop" className="btn btn-dark btn-lg">
-            {hero.cta} <i className="fa-solid fa-arrow-right" aria-hidden="true" />
-          </Link>
-        </div>
+        {hero && (
+          <div className="hero-copy">
+            <h1>{hero.title}</h1>
+            <p className="lead">{hero.subtitle}</p>
+            <Link to="/shop" className="btn btn-dark btn-lg">
+              {hero.cta} <i className="fa-solid fa-arrow-right" aria-hidden="true" />
+            </Link>
+          </div>
+        )}
       </div>
     </section>
   );
@@ -29,6 +33,9 @@ function Hero({ hero }) {
 
 function FeaturedCarousel({ products }) {
   const { slide, setSlide } = useApp();
+  if (!products.length) {
+    return <div className="featured-carousel" data-testid="featured-carousel" style={{ minHeight: '420px' }} />;
+  }
   const index = ((slide % products.length) + products.length) % products.length;
   return (
     <div className="featured-carousel" data-testid="featured-carousel">
@@ -67,12 +74,16 @@ function FeaturedCarousel({ products }) {
 }
 
 export default function Home() {
-  const { config, products, testimonials } = useApp();
+  const { config, products, testimonials, loadTestimonials } = useApp();
   useReveal();
 
   useEffect(() => {
     document.title = 'Lumen Prints — Generative art prints';
   }, []);
+
+  useEffect(() => {
+    loadTestimonials();
+  }, [loadTestimonials]);
 
   const featured = products.filter((p) => p.featured);
   const newest = _.orderBy(products, ['createdAt', 'id'], ['desc', 'asc']).slice(0, 8);
@@ -85,7 +96,7 @@ export default function Home() {
 
   return (
     <>
-      <Hero hero={config.hero} />
+      <Hero hero={config?.hero} />
 
       <section className="section">
         <div className="container">
@@ -106,7 +117,11 @@ export default function Home() {
             {categories.map((c) => (
               <div className="col-md-4" key={c.key}>
                 <Link to={`/shop?cat=${c.key}`} className="category-tile reveal" data-testid={`category-tile-${c.key}`}>
-                  <img src={c.cover.image} alt="" />
+                  {c.cover ? (
+                    <img src={c.cover.image} alt="" />
+                  ) : (
+                    <div style={{ width: '100%', aspectRatio: '4 / 3', background: 'var(--paper)' }} aria-hidden="true" />
+                  )}
                   <span className="category-label">
                     {c.label} <small>{c.count} prints</small>
                   </span>

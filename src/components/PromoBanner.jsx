@@ -14,7 +14,7 @@ export default function PromoBanner() {
     return () => clearTimeout(timer);
   }, []);
 
-  if (!visible) return null;
+  if (!visible || !config?.promo) return null;
 
   const dismiss = () => {
     localStorage.setItem(DISMISSED_KEY, '1');
