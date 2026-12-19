@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import _ from 'lodash';
 import { useApp } from '../context/AppContext.jsx';
 import Icon from '../components/Icon.jsx';
+import { trackEvent } from '../lib/analytics.js';
 import { SIZE_LABELS, formatPrice } from '../lib/format.js';
 import { PRODUCT_WIDTHS, webpSrcSet } from '../lib/images.js';
 
@@ -16,8 +16,10 @@ export default function Cart() {
     document.title = 'Your cart — Lumen Prints';
   }, []);
 
-  const subtotal = _.sumBy(cart, (l) => l.price * l.quantity);
-  const shipping = subtotal >= config.freeShippingThreshold || subtotal === 0 ? 0 : config.shippingFlatRate;
+  const subtotal = cart.reduce((sum, l) => sum + l.price * l.quantity, 0);
+  const freeShippingThreshold = config?.freeShippingThreshold ?? 100;
+  const shippingFlatRate = config?.shippingFlatRate ?? 8;
+  const shipping = subtotal >= freeShippingThreshold || subtotal === 0 ? 0 : shippingFlatRate;
 
   const checkout = async () => {
     setSubmitting(true);
@@ -30,7 +32,7 @@ export default function Cart() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
-      window.pulse.track('purchase', { orderId: data.orderId, total: data.total });
+      trackEvent('purchase', { orderId: data.orderId, total: data.total });
       setOrder(data);
       clearCart();
     } catch (e) {
@@ -112,8 +114,8 @@ export default function Cart() {
               <div><dt>Shipping</dt><dd data-testid="cart-shipping">{shipping === 0 ? 'Free' : formatPrice(shipping)}</dd></div>
               <div className="total"><dt>Total</dt><dd data-testid="cart-total">{formatPrice(subtotal + shipping)}</dd></div>
             </dl>
-            {subtotal < config.freeShippingThreshold && (
-              <p className="small text-muted">Add {formatPrice(config.freeShippingThreshold - subtotal)} more for free shipping.</p>
+            {subtotal < freeShippingThreshold && (
+              <p className="small text-muted">Add {formatPrice(freeShippingThreshold - subtotal)} more for free shipping.</p>
             )}
             {error && <p className="text-danger" role="alert">{error}</p>}
             <button type="button" className="btn btn-dark btn-lg w-100" onClick={checkout} disabled={submitting} data-testid="checkout-button">

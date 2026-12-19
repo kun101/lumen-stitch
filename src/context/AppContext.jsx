@@ -1,5 +1,5 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
-import _ from 'lodash';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { trackEvent } from '../lib/analytics.js';
 
 const AppContext = createContext(null);
 export const useApp = () => useContext(AppContext);
@@ -17,25 +17,52 @@ function readCart() {
 export function AppProvider({ children }) {
   const [config, setConfig] = useState(null);
   const [products, setProducts] = useState([]);
+  const [productsLoaded, setProductsLoaded] = useState(false);
   const [testimonials, setTestimonials] = useState([]);
   const [loading, setLoading] = useState(true);
   const [cart, setCart] = useState(readCart);
   const [scrollY, setScrollY] = useState(0);
   const [slide, setSlide] = useState(0);
   const [toast, setToast] = useState(null);
+  const testimonialsRequestedRef = useRef(false);
 
-  // Load everything the store needs up front so pages never show partial data.
+  // Fetch global store config and catalogue in parallel without blocking route mounting.
   useEffect(() => {
-    async function load() {
-      const cfg = await fetch('/api/config').then((r) => r.json());
-      setConfig(cfg);
-      const catalogue = await fetch('/api/products').then((r) => r.json());
-      setProducts(catalogue.products);
-      const t = await fetch('/api/testimonials').then((r) => r.json());
-      setTestimonials(t.testimonials);
-      setLoading(false);
-    }
-    load();
+    let cancelled = false;
+    const configPromise = fetch('/api/config')
+      .then((r) => r.json())
+      .then((cfg) => {
+        if (!cancelled) setConfig(cfg);
+      });
+    const productsPromise = fetch('/api/products')
+      .then((r) => r.json())
+      .then((catalogue) => {
+        if (!cancelled) {
+          setProducts(catalogue.products || []);
+          setProductsLoaded(true);
+        }
+      });
+    Promise.all([configPromise, productsPromise])
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const loadTestimonials = useCallback(() => {
+    if (testimonialsRequestedRef.current) return;
+    testimonialsRequestedRef.current = true;
+    fetch('/api/testimonials')
+      .then((r) => r.json())
+      .then((t) => {
+        setTestimonials(t.testimonials || []);
+      })
+      .catch(() => {
+        testimonialsRequestedRef.current = false;
+      });
   }, []);
 
   // Header style depends on scroll position.
@@ -62,13 +89,13 @@ export function AppProvider({ children }) {
 
   const addToCart = (product, size, quantity) => {
     setCart((current) => {
-      const next = _.cloneDeep(current);
+      const next = current.map((l) => ({ ...l }));
       const line = next.find((l) => l.productId === product.id && l.size === size);
       if (line) line.quantity = Math.min(10, line.quantity + quantity);
       else next.push({ productId: product.id, slug: product.slug, title: product.title, image: product.image, size, price: product.prices[size], quantity });
       return next;
     });
-    window.pulse.track('add_to_cart', { productId: product.id, size, quantity });
+    trackEvent('add_to_cart', { productId: product.id, size, quantity });
     showToast(`Added “${product.title}” (${size}) to your cart`);
   };
 
@@ -83,7 +110,7 @@ export function AppProvider({ children }) {
   const clearCart = () => setCart([]);
 
   const value = {
-    config, products, testimonials, loading,
+    config, products, productsLoaded, testimonials, loadTestimonials, loading,
     cart, addToCart, updateQuantity, removeLine, clearCart,
     scrollY, slide, setSlide, toast, showToast,
   };

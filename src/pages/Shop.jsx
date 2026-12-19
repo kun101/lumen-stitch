@@ -1,6 +1,5 @@
 import React, { useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import _ from 'lodash';
 import { useApp } from '../context/AppContext.jsx';
 import ProductCard from '../components/ProductCard.jsx';
 import Icon from '../components/Icon.jsx';
@@ -9,7 +8,7 @@ import { PRICE_RANGES, SORT_OPTIONS, matchesQuery, sortProducts, suggestTerm } f
 import { useReveal } from '../lib/useReveal.js';
 
 export default function Shop() {
-  const { products } = useApp();
+  const { products, productsLoaded } = useApp();
   const [params, setParams] = useSearchParams();
   useReveal();
 
@@ -36,13 +35,11 @@ export default function Shop() {
     update({ cat: next.join(',') });
   };
 
-  // Work on a copy so sorting never mutates the shared catalogue.
-  const all = _.cloneDeep(products);
   const results = sortProducts(
-    all.filter((p) => matchesQuery(p, query) && (!categories.length || categories.includes(p.category)) && PRICE_RANGES[price].test(p)),
+    products.filter((p) => matchesQuery(p, query) && (!categories.length || categories.includes(p.category)) && PRICE_RANGES[price].test(p)),
     sort,
   );
-  const suggestion = suggestTerm(query, all);
+  const suggestion = suggestTerm(query, products);
 
   return (
     <div className="container shop">
@@ -107,7 +104,7 @@ export default function Shop() {
         <section className="col-lg-9">
           <div className="results-bar">
             <p data-testid="results-count" aria-live="polite">
-              {results.length} {results.length === 1 ? 'print' : 'prints'}
+              {!productsLoaded ? 'Loading prints…' : `${results.length} ${results.length === 1 ? 'print' : 'prints'}`}
             </p>
             <label className="sort-label">
               Sort by
@@ -119,7 +116,12 @@ export default function Shop() {
             </label>
           </div>
 
-          {results.length === 0 ? (
+          {!productsLoaded ? (
+            <div className="page-spinner" role="status">
+              <div className="spinner-border" aria-hidden="true" />
+              <span className="visually-hidden">Loading prints…</span>
+            </div>
+          ) : results.length === 0 ? (
             <div className="empty-results" data-testid="no-results">
               <p>No prints match “{query}”.</p>
               {suggestion && (

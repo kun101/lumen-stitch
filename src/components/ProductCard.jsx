@@ -7,7 +7,8 @@ import Stars from './Stars.jsx';
 
 export default function ProductCard({ product }) {
   const { products } = useApp();
-  const isNew = isNewArrival(product, products);
+  if (!product) return null;
+  const isNew = Array.isArray(products) && products.length > 0 && isNewArrival(product, products);
   return (
     <article className="product-card reveal" data-testid="product-card" data-slug={product.slug}>
       <Link to={`/product/${product.slug}`} className="product-card-link">
@@ -32,7 +33,7 @@ export default function ProductCard({ product }) {
             <Stars rating={product.rating} />
             <span className="review-count">({product.reviewCount})</span>
           </div>
-          <p className="product-card-price" data-testid="card-price">from {formatPrice(product.prices.A4)}</p>
+          <p className="product-card-price" data-testid="card-price">from {formatPrice(product.prices?.A4 ?? 0)}</p>
         </div>
       </Link>
     </article>

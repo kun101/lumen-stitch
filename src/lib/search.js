@@ -1,4 +1,7 @@
-import _ from 'lodash';
+function compareAsc(a, b) {
+  if (a === b) return 0;
+  return a > b ? 1 : -1;
+}
 
 export const PRICE_RANGES = {
   any: { label: 'Any price', test: () => true },
@@ -27,17 +30,20 @@ export function matchesQuery(product, query) {
 }
 
 export function sortProducts(list, sort) {
+  const copy = [...list];
   switch (sort) {
     case 'newest':
-      return _.orderBy(list, ['createdAt', 'id'], ['desc', 'asc']);
+      return copy.sort((a, b) => compareAsc(b.createdAt, a.createdAt) || compareAsc(a.id, b.id));
     case 'price-asc':
-      return _.orderBy(list, [(p) => p.prices.A4, 'id'], ['asc', 'asc']);
+      return copy.sort((a, b) => compareAsc(a.prices.A4, b.prices.A4) || compareAsc(a.id, b.id));
     case 'price-desc':
-      return _.orderBy(list, [(p) => p.prices.A4, 'id'], ['desc', 'asc']);
+      return copy.sort((a, b) => compareAsc(b.prices.A4, a.prices.A4) || compareAsc(a.id, b.id));
     case 'rating':
-      return _.orderBy(list, ['rating', 'reviewCount', 'id'], ['desc', 'desc', 'asc']);
+      return copy.sort(
+        (a, b) => compareAsc(b.rating, a.rating) || compareAsc(b.reviewCount, a.reviewCount) || compareAsc(a.id, b.id),
+      );
     default:
-      return _.orderBy(list, [(p) => (p.featured ? 0 : 1), 'id'], ['asc', 'asc']);
+      return copy.sort((a, b) => compareAsc(a.featured ? 0 : 1, b.featured ? 0 : 1) || compareAsc(a.id, b.id));
   }
 }
 
@@ -60,12 +66,16 @@ function levenshtein(a, b) {
 export function suggestTerm(query, products) {
   const q = query.trim().toLowerCase();
   if (q.length < 3) return null;
-  const words = _.uniq(
-    _.flatMap(products, (p) => `${p.title} ${p.artist} ${p.tags.join(' ')} ${p.description}`.toLowerCase().split(/[^a-z]+/)),
-  ).filter((w) => w.length >= 3);
+  const words = [
+    ...new Set(
+      products
+        .flatMap((p) => `${p.title} ${p.artist} ${p.tags.join(' ')} ${p.description}`.toLowerCase().split(/[^a-z]+/))
+        .filter((w) => w.length >= 3),
+    ),
+  ].sort();
   let best = null;
   let bestDistance = Infinity;
-  for (const word of _.sortBy(words)) {
+  for (const word of words) {
     const d = levenshtein(q, word);
     if (d < bestDistance) {
       best = word;

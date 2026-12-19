@@ -1,19 +1,20 @@
 import React, { useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import _ from 'lodash';
 import { useApp } from '../context/AppContext.jsx';
 import ProductCard from '../components/ProductCard.jsx';
 import Icon from '../components/Icon.jsx';
 import { CATEGORY_LABELS, formatPrice } from '../lib/format.js';
 import { AVATAR_WIDTHS, HERO_WIDTHS, PRODUCT_WIDTHS, webpSrcSet } from '../lib/images.js';
+import { sortProducts } from '../lib/search.js';
 import { useReveal } from '../lib/useReveal.js';
 
 function Hero({ hero }) {
+  const heroImage = hero?.image || '/images/hero.png';
   return (
     <section className="hero" data-testid="hero">
       <img
-        src={hero.image}
-        srcSet={webpSrcSet(hero.image, HERO_WIDTHS)}
+        src={heroImage}
+        srcSet={webpSrcSet(heroImage, HERO_WIDTHS)}
         sizes="100vw"
         alt=""
         width={2400}
@@ -23,13 +24,15 @@ function Hero({ hero }) {
         className="hero-bg"
       />
       <div className="container">
-        <div className="hero-copy">
-          <h1>{hero.title}</h1>
-          <p className="lead">{hero.subtitle}</p>
-          <Link to="/shop" className="btn btn-dark btn-lg">
-            {hero.cta} <Icon name="arrow-right" />
-          </Link>
-        </div>
+        {hero && (
+          <div className="hero-copy">
+            <h1>{hero.title}</h1>
+            <p className="lead">{hero.subtitle}</p>
+            <Link to="/shop" className="btn btn-dark btn-lg">
+              {hero.cta} <Icon name="arrow-right" />
+            </Link>
+          </div>
+        )}
       </div>
     </section>
   );
@@ -37,6 +40,9 @@ function Hero({ hero }) {
 
 function FeaturedCarousel({ products }) {
   const { slide, setSlide } = useApp();
+  if (!products.length) {
+    return <div className="featured-carousel" data-testid="featured-carousel" style={{ minHeight: '420px' }} />;
+  }
   const index = ((slide % products.length) + products.length) % products.length;
   return (
     <div className="featured-carousel" data-testid="featured-carousel">
@@ -87,15 +93,19 @@ function FeaturedCarousel({ products }) {
 }
 
 export default function Home() {
-  const { config, products, testimonials } = useApp();
+  const { config, products, testimonials, loadTestimonials } = useApp();
   useReveal();
 
   useEffect(() => {
     document.title = 'Lumen Prints — Generative art prints';
   }, []);
 
+  useEffect(() => {
+    loadTestimonials();
+  }, [loadTestimonials]);
+
   const featured = products.filter((p) => p.featured);
-  const newest = _.orderBy(products, ['createdAt', 'id'], ['desc', 'asc']).slice(0, 8);
+  const newest = sortProducts(products, 'newest').slice(0, 8);
   const categories = Object.keys(CATEGORY_LABELS).map((key) => ({
     key,
     label: CATEGORY_LABELS[key],
@@ -105,7 +115,7 @@ export default function Home() {
 
   return (
     <>
-      <Hero hero={config.hero} />
+      <Hero hero={config?.hero} />
 
       <section className="section">
         <div className="container">
@@ -126,16 +136,20 @@ export default function Home() {
             {categories.map((c) => (
               <div className="col-md-4" key={c.key}>
                 <Link to={`/shop?cat=${c.key}`} className="category-tile reveal" data-testid={`category-tile-${c.key}`}>
-                  <img
-                    src={c.cover.image}
-                    srcSet={webpSrcSet(c.cover.image, PRODUCT_WIDTHS)}
-                    sizes="(max-width: 767px) 100vw, 33vw"
-                    alt=""
-                    width={c.cover.imageWidth || 1200}
-                    height={c.cover.imageHeight || 1200}
-                    loading="lazy"
-                    decoding="async"
-                  />
+                  {c.cover ? (
+                    <img
+                      src={c.cover.image}
+                      srcSet={webpSrcSet(c.cover.image, PRODUCT_WIDTHS)}
+                      sizes="(max-width: 767px) 100vw, 33vw"
+                      alt=""
+                      width={c.cover.imageWidth || 1200}
+                      height={c.cover.imageHeight || 1200}
+                      loading="lazy"
+                      decoding="async"
+                    />
+                  ) : (
+                    <div style={{ width: '100%', aspectRatio: '4 / 3', background: 'var(--paper)' }} aria-hidden="true" />
+                  )}
                   <span className="category-label">
                     {c.label} <small>{c.count} prints</small>
                   </span>
