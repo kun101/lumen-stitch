@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import _ from 'lodash';
 import { useApp } from '../context/AppContext.jsx';
 import ProductCard from '../components/ProductCard.jsx';
+import Icon from '../components/Icon.jsx';
 import { CATEGORY_LABELS, formatPrice } from '../lib/format.js';
 import { useReveal } from '../lib/useReveal.js';
 
@@ -19,7 +20,7 @@ function Hero({ hero }) {
           <h1>{hero.title}</h1>
           <p className="lead">{hero.subtitle}</p>
           <Link to="/shop" className="btn btn-dark btn-lg">
-            {hero.cta} <i className="fa-solid fa-arrow-right" aria-hidden="true" />
+            {hero.cta} <Icon name="arrow-right" />
           </Link>
         </div>
       </div>
@@ -51,7 +52,7 @@ function FeaturedCarousel({ products }) {
       ))}
       <div className="carousel-controls">
         <button type="button" className="carousel-btn" aria-label="Previous slide" data-testid="carousel-prev" onClick={() => setSlide((s) => s - 1)}>
-          <i className="fa-solid fa-chevron-left" aria-hidden="true" />
+          <Icon name="chevron-left" />
         </button>
         <div className="carousel-dots">
           {products.map((p, i) => (
@@ -59,7 +60,7 @@ function FeaturedCarousel({ products }) {
           ))}
         </div>
         <button type="button" className="carousel-btn" aria-label="Next slide" data-testid="carousel-next" onClick={() => setSlide((s) => s + 1)}>
-          <i className="fa-solid fa-chevron-right" aria-hidden="true" />
+          <Icon name="chevron-right" />
         </button>
       </div>
     </div>
@@ -125,7 +126,7 @@ export default function Home() {
               <p>Fresh from the studio.</p>
             </div>
             <Link to="/shop?sort=newest" className="link-arrow">
-              See all <i className="fa-solid fa-arrow-right" aria-hidden="true" />
+              See all <Icon name="arrow-right" />
             </Link>
           </div>
           <div className="row g-4" data-testid="new-arrivals">
@@ -142,17 +143,17 @@ export default function Home() {
         <div className="container">
           <div className="row g-4 text-center">
             <div className="col-md-4 reveal">
-              <i className="fa-solid fa-feather-pointed" aria-hidden="true" />
+              <Icon name="feather-pointed" />
               <h3>Archival quality</h3>
               <p>310gsm cotton rag paper and pigment inks rated for 100+ years.</p>
             </div>
             <div className="col-md-4 reveal">
-              <i className="fa-solid fa-truck-fast" aria-hidden="true" />
+              <Icon name="truck-fast" />
               <h3>Free shipping over $100</h3>
               <p>Shipped flat in rigid, plastic-free packaging.</p>
             </div>
             <div className="col-md-4 reveal">
-              <i className="fa-solid fa-rotate-left" aria-hidden="true" />
+              <Icon name="rotate-left" />
               <h3>30-day returns</h3>
               <p>Not right for your wall? Send it back, no questions asked.</p>
             </div>

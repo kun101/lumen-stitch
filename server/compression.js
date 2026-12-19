@@ -149,44 +149,67 @@ export function createPrecompressedStaticMiddleware(distDir) {
 }
 
 /**
- * Serves the SPA index.html fallback using cached precompressed .br/.gz buffers when accepted.
+ * Serves the SPA index.html fallback using async stat-validated caching,
+ * returning precompressed .br/.gz sidecar buffers when accepted and present.
  */
-export function createSpaFallbackHandler(distDir) {
-  let cached = null;
+export function createSpaFallbackHandler(distDir, { htmlCache, fsPromises = fs.promises } = {}) {
+  const htmlPath = path.join(distDir, 'index.html');
+  const sidecarCache = new Map();
 
-  function getIndexHtml() {
-    if (cached !== null) return cached;
-    const htmlPath = path.join(distDir, 'index.html');
-    const raw = fs.readFileSync(htmlPath);
-    const brPath = `${htmlPath}.br`;
-    const gzPath = `${htmlPath}.gz`;
-    cached = {
-      raw,
-      br: fs.existsSync(brPath) ? fs.readFileSync(brPath) : null,
-      gz: fs.existsSync(gzPath) ? fs.readFileSync(gzPath) : null,
-    };
-    return cached;
+  async function getSidecarBuffer(filePath) {
+    let stats;
+    try {
+      stats = await fsPromises.stat(filePath);
+    } catch (err) {
+      if (err && err.code === 'ENOENT') return null;
+      throw err;
+    }
+
+    const cached = sidecarCache.get(filePath);
+    if (
+      cached &&
+      cached.mtimeMs === stats.mtimeMs &&
+      cached.ctimeMs === stats.ctimeMs &&
+      cached.size === stats.size &&
+      cached.ino === stats.ino
+    ) {
+      return cached.buf;
+    }
+
+    const buf = await fsPromises.readFile(filePath);
+    sidecarCache.set(filePath, {
+      mtimeMs: stats.mtimeMs,
+      ctimeMs: stats.ctimeMs,
+      size: stats.size,
+      ino: stats.ino,
+      buf,
+    });
+    return buf;
   }
 
-  return function spaFallback(req, res) {
-    const html = getIndexHtml();
+  return async function spaFallback(req, res) {
     res.vary('Accept-Encoding');
     res.type('html');
 
     const encoding = negotiateEncoding(req.headers['accept-encoding']);
-    if (encoding === 'br' && html.br) {
-      res.setHeader('Content-Encoding', 'br');
-      res.setHeader('Content-Length', html.br.length);
-      return res.send(html.br);
-    }
-    if (encoding === 'gzip' && html.gz) {
-      res.setHeader('Content-Encoding', 'gzip');
-      res.setHeader('Content-Length', html.gz.length);
-      return res.send(html.gz);
+    if (encoding === 'br') {
+      const brBuf = await getSidecarBuffer(`${htmlPath}.br`);
+      if (brBuf) {
+        res.setHeader('Content-Encoding', 'br');
+        res.setHeader('Content-Length', brBuf.length);
+        return res.send(brBuf);
+      }
+    } else if (encoding === 'gzip') {
+      const gzBuf = await getSidecarBuffer(`${htmlPath}.gz`);
+      if (gzBuf) {
+        res.setHeader('Content-Encoding', 'gzip');
+        res.setHeader('Content-Length', gzBuf.length);
+        return res.send(gzBuf);
+      }
     }
 
-    res.setHeader('Content-Length', html.raw.length);
-    return res.send(html.raw);
+    const html = htmlCache ? await htmlCache.get(htmlPath) : await fsPromises.readFile(htmlPath, 'utf8');
+    return res.send(html);
   };
 }
 

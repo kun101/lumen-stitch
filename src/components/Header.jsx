@@ -2,6 +2,7 @@ import React from 'react';
 import { Link, NavLink } from 'react-router-dom';
 import _ from 'lodash';
 import { useApp } from '../context/AppContext.jsx';
+import Icon from './Icon.jsx';
 
 export default function Header() {
   const { cart, scrollY } = useApp();
@@ -17,7 +18,7 @@ export default function Header() {
           <NavLink to="/" end>Home</NavLink>
           <NavLink to="/shop">Shop</NavLink>
           <NavLink to="/cart" className="cart-link" data-testid="cart-link">
-            <i className="fa-solid fa-bag-shopping" aria-hidden="true" /> Cart
+            <Icon name="bag-shopping" /> Cart
             <span className="badge rounded-pill cart-count" data-testid="cart-count">{count}</span>
           </NavLink>
         </nav>

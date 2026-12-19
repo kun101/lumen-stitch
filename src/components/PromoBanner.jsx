@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext.jsx';
+import Icon from './Icon.jsx';
 
 const DISMISSED_KEY = 'lumen-promo-dismissed';
 
@@ -24,12 +25,12 @@ export default function PromoBanner() {
   return (
     <div className="promo-banner" data-testid="promo-banner" role="region" aria-label="Promotion">
       <div className="container d-flex align-items-center justify-content-center gap-2">
-        <i className="fa-solid fa-truck-fast" aria-hidden="true" />
+        <Icon name="truck-fast" />
         <span>
           {config.promo.text} <strong>{config.promo.code}</strong>
         </span>
         <button type="button" className="promo-dismiss" aria-label="Dismiss promotion" data-testid="promo-dismiss" onClick={dismiss}>
-          <i className="fa-solid fa-xmark" aria-hidden="true" />
+          <Icon name="xmark" />
         </button>
       </div>
     </div>
