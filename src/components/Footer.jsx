@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
+import Icon from './Icon.jsx';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
@@ -56,8 +57,8 @@ export default function Footer() {
             <p className="footer-brand">Lumen Prints</p>
             <p className="footer-text">Generative art from independent artists, printed to order on archival cotton rag paper in our Lisbon studio.</p>
             <div className="footer-social">
-              <a href="#instagram" aria-label="Instagram"><i className="fa-brands fa-instagram" aria-hidden="true" /></a>
-              <a href="#pinterest" aria-label="Pinterest"><i className="fa-brands fa-pinterest" aria-hidden="true" /></a>
+              <a href="#instagram" aria-label="Instagram"><Icon name="instagram" /></a>
+              <a href="#pinterest" aria-label="Pinterest"><Icon name="pinterest" /></a>
             </div>
           </div>
           <div className="col-6 col-lg-2">
