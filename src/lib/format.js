@@ -95,7 +95,19 @@ export const CATEGORY_LABELS = {
   landscape: 'Landscape',
 };
 
+const newArrivalIdsCache = new WeakMap();
+
+function getNewArrivalIds(products) {
+  let ids = newArrivalIdsCache.get(products);
+  if (!ids) {
+    ids = new Set(sortProducts(products, 'newest').slice(0, 6).map((p) => p.id));
+    newArrivalIdsCache.set(products, ids);
+  }
+  return ids;
+}
+
 // The six most recently added prints get a "New" badge.
 export function isNewArrival(product, products) {
-  return sortProducts(products, 'newest').slice(0, 6).some((p) => p.id === product.id);
+  if (!product || !Array.isArray(products) || products.length === 0) return false;
+  return getNewArrivalIds(products).has(product.id);
 }
