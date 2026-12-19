@@ -146,6 +146,7 @@ export function createApiRouter({ dataDir = DATA, fsPromises, onWordVector, onRe
       return derivedCache;
     }
     const ratedProducts = products.map((product) => withRatings(product, reviewsIndex));
+    const summaryProducts = ratedProducts.map(({ reviews: _reviews, priceHistory: _priceHistory, ...rest }) => rest);
     const byId = new Map();
     const tagSets = new Map();
     for (const p of ratedProducts) {
@@ -156,6 +157,7 @@ export function createApiRouter({ dataDir = DATA, fsPromises, onWordVector, onRe
       productsRef: products,
       reviewsIndexRef: reviewsIndex,
       ratedProducts,
+      summaryProducts,
       byId,
       tagSets,
       relatedById: new Map(),
@@ -215,8 +217,11 @@ export function createApiRouter({ dataDir = DATA, fsPromises, onWordVector, onRe
 
   router.get('/products', async (req, res) => {
     const [products, reviewsIndex] = await Promise.all([readJSON('products.json'), loadReviewsIndex()]);
-    let list = getDerivedCatalogue(products, reviewsIndex).ratedProducts;
-    const { q, category, sort = 'featured', minPrice, maxPrice } = req.query;
+    const { q, category, sort = 'featured', minPrice, maxPrice, fields } = req.query;
+    const summary = fields === 'summary' || req.get('x-fields') === 'summary';
+    res.vary('X-Fields');
+    const derived = getDerivedCatalogue(products, reviewsIndex);
+    let list = summary ? derived.summaryProducts : derived.ratedProducts;
     if (q) list = list.filter((p) => matches(p, String(q)));
     if (category) {
       const cats = String(category).split(',');
