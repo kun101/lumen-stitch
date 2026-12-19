@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import _ from 'lodash';
 import { useApp } from '../context/AppContext.jsx';
+import Icon from '../components/Icon.jsx';
 import { SIZE_LABELS, formatPrice } from '../lib/format.js';
 import { PRODUCT_WIDTHS, webpSrcSet } from '../lib/images.js';
 
@@ -43,7 +44,7 @@ export default function Cart() {
     return (
       <div className="container cart-page">
         <div className="order-confirmation" data-testid="order-confirmation">
-          <i className="fa-solid fa-circle-check" aria-hidden="true" />
+          <Icon name="circle-check" />
           <h1>Thank you!</h1>
           <p>
             Your order <strong data-testid="order-id">{order.orderId}</strong> is confirmed. Total paid: {formatPrice(order.total)}.
@@ -58,7 +59,7 @@ export default function Cart() {
     return (
       <div className="container cart-page">
         <div className="empty-cart" data-testid="empty-cart">
-          <i className="fa-solid fa-bag-shopping" aria-hidden="true" />
+          <Icon name="bag-shopping" />
           <h1>Your cart is empty</h1>
           <p>Find something you love in the shop.</p>
           <Link to="/shop" className="btn btn-dark">Browse prints</Link>

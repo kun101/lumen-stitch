@@ -15,7 +15,6 @@
     "perf": "node scripts/perf.mjs"
   },
   "dependencies": {
-    "@fortawesome/fontawesome-free": "^7.3.1",
     "bootstrap": "^5.3.9",
     "chart.js": "^4.6.3",
     "core-js": "^3.52.0",
@@ -31,6 +30,7 @@
     "@vitejs/plugin-react": "^6.3.1",
     "chrome-launcher": "^1.2.3",
     "lighthouse": "^13.9.1",
+    "purgecss": "^9.1.0",
     "sharp": "^0.35.6",
     "vite": "^8.4.4"
   }
