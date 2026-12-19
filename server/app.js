@@ -1,8 +1,12 @@
 import express from 'express';
-import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import api from './api.js';
+import {
+  createDynamicApiCompressionMiddleware,
+  createPrecompressedStaticMiddleware,
+  createSpaFallbackHandler,
+} from './compression.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST = path.join(__dirname, '..', 'dist');
@@ -17,14 +21,12 @@ app.use((req, res, next) => {
   next();
 });
 
-app.use('/api', api);
+app.use('/api', createDynamicApiCompressionMiddleware({ threshold: 1024 }), api);
 
+app.use(createPrecompressedStaticMiddleware(DIST));
 app.use(express.static(DIST, { etag: false, lastModified: false, cacheControl: false, index: false }));
 
 // Single-page app: every other route is rendered in the browser.
-app.get('/{*path}', (req, res) => {
-  const html = fs.readFileSync(path.join(DIST, 'index.html'), 'utf8');
-  res.type('html').send(html);
-});
+app.get('/{*path}', createSpaFallbackHandler(DIST));
 
 export default app;
