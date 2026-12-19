@@ -5,6 +5,7 @@ export default defineConfig({
   plugins: [react()],
   build: {
     outDir: 'dist',
+    emptyOutDir: false,
     // Readable output makes production issues easier to debug.
     minify: false,
     cssMinify: false,
