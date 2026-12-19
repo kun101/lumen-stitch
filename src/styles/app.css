@@ -93,7 +93,7 @@ a {
 }
 
 .page-spinner {
-  min-height: 60vh;
+  min-height: 100vh;
   display: flex;
   align-items: center;
   justify-content: center;

@@ -1,12 +1,9 @@
 import React, { Suspense, lazy, useEffect } from 'react';
 import { Route, Routes, useLocation } from 'react-router-dom';
-import { useApp } from './context/AppContext.jsx';
 import Header from './components/Header.jsx';
 import PromoBanner from './components/PromoBanner.jsx';
 import Footer from './components/Footer.jsx';
 import Toast from './components/Toast.jsx';
-import FullPageLoader from './components/FullPageLoader.jsx';
-
 const Home = lazy(() => import('./pages/Home.jsx'));
 const Shop = lazy(() => import('./pages/Shop.jsx'));
 const Product = lazy(() => import('./pages/Product.jsx'));
@@ -21,14 +18,11 @@ const routeFallback = (
 );
 
 export default function App() {
-  const { loading } = useApp();
   const { pathname } = useLocation();
 
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [pathname]);
-
-  if (loading) return <FullPageLoader />;
 
   return (
     <>
