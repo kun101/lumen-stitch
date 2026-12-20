@@ -6,7 +6,7 @@ import Stars from '../components/Stars.jsx';
 import Icon from '../components/Icon.jsx';
 import NotFound from './NotFound.jsx';
 import { CATEGORY_LABELS, SIZE_LABELS, formatPrice, longDate, shortDate, timeAgo } from '../lib/format.js';
-import { PRODUCT_WIDTHS, ROOM_WIDTHS, webpSrcSet } from '../lib/images.js';
+import { PRODUCT_WIDTHS, ROOM_WIDTHS, webpSrcSet, webpVariant } from '../lib/images.js';
 import { useReveal } from '../lib/useReveal.js';
 
 function niceStep(range, targetIntervals = 8) {
@@ -227,6 +227,8 @@ export default function Product() {
   const [size, setSize] = useState('A4');
   const [quantity, setQuantity] = useState(1);
   const [showAll, setShowAll] = useState(false);
+  const [roomPreviewReady, setRoomPreviewReady] = useState(false);
+  const mainImgRef = useRef(null);
   useReveal();
 
   useEffect(() => {
@@ -234,6 +236,7 @@ export default function Product() {
     setSize('A4');
     setQuantity(1);
     setShowAll(false);
+    setRoomPreviewReady(false);
     fetch(`/api/products/${slug}`)
       .then((r) => (r.ok ? r.json() : null))
       .then(setProduct);
@@ -241,6 +244,13 @@ export default function Product() {
 
   useEffect(() => {
     if (product) document.title = `${product.title} by ${product.artist} — Lumen Prints`;
+  }, [product]);
+
+  useEffect(() => {
+    const img = mainImgRef.current;
+    if (img && img.complete && img.naturalWidth > 0) {
+      setRoomPreviewReady(true);
+    }
   }, [product]);
 
   const histogram = useMemo(() => {
@@ -289,14 +299,16 @@ export default function Product() {
         <div className="col-lg-7">
           <div className="product-media">
             <img
+              ref={mainImgRef}
               src={product.image}
               srcSet={webpSrcSet(product.image, PRODUCT_WIDTHS)}
-              sizes="(max-width: 991px) 100vw, 58vw"
+              sizes="(max-width: 991px) calc(100vw - 104px), 1200px"
               alt={product.title}
               width={product.imageWidth || 1200}
               height={product.imageHeight || 1200}
               fetchPriority="high"
               decoding="sync"
+              onLoad={() => setRoomPreviewReady(true)}
               className="product-main-image"
               data-testid="product-image"
             />
@@ -378,7 +390,7 @@ export default function Product() {
 
       <section className="product-section">
         <h2>See it on a wall</h2>
-        <div className="room-preview" data-testid="room-preview">
+        <div className={`room-preview${roomPreviewReady ? ' room-preview-ready' : ''}`} data-testid="room-preview">
           <img
             src="/images/room.png"
             srcSet={webpSrcSet('/images/room.png', ROOM_WIDTHS)}
@@ -391,11 +403,20 @@ export default function Product() {
             fetchPriority="low"
             className="room-bg"
           />
-          <div className="room-frame">
+          <div
+            className="room-frame"
+            style={
+              roomPreviewReady
+                ? {
+                    '--room-art-image': `image-set(url("${webpVariant(product.image, 400)}") 1x, url("${webpVariant(product.image, 640)}") 2x)`,
+                  }
+                : undefined
+            }
+          >
             <img
               src={product.image}
               srcSet={webpSrcSet(product.image, PRODUCT_WIDTHS)}
-              sizes="22vw"
+              sizes="(max-width: 767px) 22vw, 400px"
               alt={`${product.title} framed on a living room wall`}
               width={product.imageWidth || 1200}
               height={product.imageHeight || 1200}
