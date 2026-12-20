@@ -230,6 +230,8 @@ a {
 /* ---------- sections ---------- */
 .section {
   padding: 5rem 0;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 600px;
 }
 
 .section-alt {
@@ -265,6 +267,12 @@ a {
 .reveal.is-visible {
   opacity: 1;
   transform: none;
+}
+
+.section:has(.reveal.is-visible),
+.category-tile.is-visible,
+.product-card.is-visible {
+  content-visibility: visible;
 }
 
 /* ---------- carousel ---------- */
@@ -368,6 +376,8 @@ a {
   overflow: hidden;
   border-radius: var(--radius);
   text-decoration: none;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 300px;
 }
 
 .category-tile img {
@@ -823,6 +833,8 @@ a {
 .review {
   border-bottom: 1px solid var(--line);
   padding: 1.25rem 0;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 130px;
 }
 
 .review-head {

@@ -60,6 +60,7 @@ function FeaturedCarousel({ products }) {
                   height={p.imageHeight || 1200}
                   loading="lazy"
                   decoding="async"
+                  fetchPriority="low"
                   className="carousel-image"
                 />
               )}
@@ -146,6 +147,7 @@ export default function Home() {
                       height={c.cover.imageHeight || 1200}
                       loading="lazy"
                       decoding="async"
+                      fetchPriority="low"
                     />
                   ) : (
                     <div style={{ width: '100%', aspectRatio: '4 / 3', background: 'var(--paper)' }} aria-hidden="true" />
@@ -223,6 +225,7 @@ export default function Home() {
                       height={56}
                       loading="lazy"
                       decoding="async"
+                      fetchPriority="low"
                       className="testimonial-avatar"
                     />
                     <span>

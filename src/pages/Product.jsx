@@ -1,14 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import {
-  CategoryScale,
-  Chart,
-  Filler,
-  LinearScale,
-  LineController,
-  LineElement,
-  PointElement,
-} from 'chart.js';
 import { useApp } from '../context/AppContext.jsx';
 import ProductCard from '../components/ProductCard.jsx';
 import Stars from '../components/Stars.jsx';
@@ -18,52 +9,199 @@ import { CATEGORY_LABELS, SIZE_LABELS, formatPrice, isNewArrival, longDate, shor
 import { PRODUCT_WIDTHS, ROOM_WIDTHS, webpSrcSet } from '../lib/images.js';
 import { useReveal } from '../lib/useReveal.js';
 
-Chart.register(
-  LineController,
-  LineElement,
-  PointElement,
-  CategoryScale,
-  LinearScale,
-  Filler,
-);
-
-function PriceHistory({ history }) {
-  const canvas = useRef(null);
-  useEffect(() => {
-    const chart = new Chart(canvas.current, {
-      type: 'line',
-      data: {
-        labels: history.map((h) => shortDate(h.date)),
-        datasets: [{
-          data: history.map((h) => h.price),
-          borderColor: '#c2502b',
-          backgroundColor: 'rgba(194, 80, 43, 0.08)',
-          fill: true,
-          tension: 0.3,
-          pointRadius: 0,
-          borderWidth: 2,
-        }],
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: { legend: { display: false } },
-        scales: {
-          x: { grid: { display: false }, ticks: { maxTicksLimit: 6, color: '#6f6a63' } },
-          y: { ticks: { callback: (v) => `$${v}`, color: '#6f6a63' }, grid: { color: '#ece6dc' } },
-        },
-      },
-    });
-    return () => chart.destroy();
-  }, [history]);
-  return (
-    <div className="price-chart" data-testid="price-chart">
-      <canvas ref={canvas} aria-label="A4 price over the last six months" role="img" />
-    </div>
-  );
+function niceStep(range, targetIntervals = 8) {
+  const rough = range / Math.max(1, targetIntervals);
+  const pow = 10 ** Math.floor(Math.log10(rough));
+  const frac = rough / pow;
+  let nice;
+  if (frac <= 1) nice = 1;
+  else if (frac <= 2) nice = 2;
+  else if (frac <= 5) nice = 5;
+  else nice = 10;
+  return nice * pow;
 }
 
-function ReviewItem({ review }) {
+function drawPriceChart(canvas, history) {
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  const rect = canvas.getBoundingClientRect();
+  const cssWidth = rect.width || canvas.parentElement?.clientWidth || 300;
+  const cssHeight = rect.height || canvas.parentElement?.clientHeight || 228;
+  if (cssWidth <= 0 || cssHeight <= 0) return;
+
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = Math.round(cssWidth * dpr);
+  canvas.height = Math.round(cssHeight * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, cssWidth, cssHeight);
+
+  if (!Array.isArray(history) || history.length === 0) return;
+
+  const prices = history.map((h) => h.price);
+  let minPrice = Math.min(...prices);
+  let maxPrice = Math.max(...prices);
+  if (minPrice === maxPrice) {
+    const pad = Math.max(2, Math.abs(minPrice) * 0.1);
+    minPrice = Math.max(0, minPrice - pad);
+    maxPrice += pad;
+  }
+
+  const step = niceStep(maxPrice - minPrice, 8);
+  const yMin = Math.floor(minPrice / step) * step;
+  let yMax = Math.ceil(maxPrice / step) * step;
+  if (yMax <= yMin) yMax = yMin + step;
+
+  const yTicks = [];
+  for (let v = yMin; v <= yMax + step * 1e-6; v += step) {
+    yTicks.push(Math.round(v * 1e6) / 1e6);
+  }
+
+  const font = '12px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+  ctx.font = font;
+
+  let maxTickWidth = 0;
+  for (const v of yTicks) {
+    maxTickWidth = Math.max(maxTickWidth, ctx.measureText(`$${v}`).width);
+  }
+
+  const padTop = 10;
+  const padRight = 22;
+  const padBottom = 26;
+  const padLeft = Math.ceil(maxTickWidth) + 14;
+  const plotW = Math.max(1, cssWidth - padLeft - padRight);
+  const plotH = Math.max(1, cssHeight - padTop - padBottom);
+  const ySpan = yMax - yMin;
+
+  const xFor = (i) => (history.length === 1 ? padLeft + plotW / 2 : padLeft + (i / (history.length - 1)) * plotW);
+  const yFor = (price) => padTop + plotH - ((price - yMin) / ySpan) * plotH;
+
+  // Horizontal gridlines and y-axis labels
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = '#ece6dc';
+  ctx.fillStyle = '#6f6a63';
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'middle';
+
+  for (const v of yTicks) {
+    const y = yFor(v);
+    const crispY = Math.round(y) + 0.5;
+    ctx.beginPath();
+    ctx.moveTo(padLeft - 6, crispY);
+    ctx.lineTo(padLeft + plotW, crispY);
+    ctx.stroke();
+    ctx.fillText(`$${v}`, padLeft - 10, y);
+  }
+
+  // Vertical y-axis line
+  const crispLeft = Math.round(padLeft) + 0.5;
+  ctx.beginPath();
+  ctx.moveTo(crispLeft, padTop);
+  ctx.lineTo(crispLeft, padTop + plotH);
+  ctx.stroke();
+
+  // X-axis labels (up to 6 evenly spaced shortDate labels)
+  ctx.fillStyle = '#6f6a63';
+  ctx.textBaseline = 'top';
+  const labelY = padTop + plotH + 10;
+  if (history.length === 1) {
+    ctx.textAlign = 'center';
+    ctx.fillText(shortDate(history[0].date), xFor(0), labelY);
+  } else {
+    const labelStep = Math.max(1, Math.ceil((history.length - 1) / 5));
+    for (let i = 0; i < history.length; i += labelStep) {
+      const x = xFor(i);
+      const label = shortDate(history[i].date);
+      const halfW = ctx.measureText(label).width / 2;
+      if (x - halfW < 2) {
+        ctx.textAlign = 'left';
+        ctx.fillText(label, 2, labelY);
+      } else if (x + halfW > cssWidth - 2) {
+        ctx.textAlign = 'right';
+        ctx.fillText(label, cssWidth - 2, labelY);
+      } else {
+        ctx.textAlign = 'center';
+        ctx.fillText(label, x, labelY);
+      }
+    }
+  }
+
+  // Data points
+  const points = history.map((h, i) => ({ x: xFor(i), y: yFor(h.price) }));
+
+  if (points.length === 1) {
+    ctx.fillStyle = '#c2502b';
+    ctx.beginPath();
+    ctx.arc(points[0].x, points[0].y, 3, 0, Math.PI * 2);
+    ctx.fill();
+    return;
+  }
+
+  const tension = 0.3;
+  const clampY = (y) => Math.max(padTop, Math.min(padTop + plotH, y));
+  const traceCurve = () => {
+    ctx.moveTo(points[0].x, points[0].y);
+    for (let i = 0; i < points.length - 1; i += 1) {
+      const p0 = points[Math.max(0, i - 1)];
+      const p1 = points[i];
+      const p2 = points[i + 1];
+      const p3 = points[Math.min(points.length - 1, i + 2)];
+      const cp1x = p1.x + ((p2.x - p0.x) * tension) / 3;
+      const cp1y = clampY(p1.y + ((p2.y - p0.y) * tension) / 3);
+      const cp2x = p2.x - ((p3.x - p1.x) * tension) / 3;
+      const cp2y = clampY(p2.y - ((p3.y - p1.y) * tension) / 3);
+      ctx.bezierCurveTo(cp1x, cp1y, cp2x, cp2y, p2.x, p2.y);
+    }
+  };
+
+  // Area fill
+  ctx.beginPath();
+  traceCurve();
+  ctx.lineTo(points[points.length - 1].x, padTop + plotH);
+  ctx.lineTo(points[0].x, padTop + plotH);
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(194, 80, 43, 0.08)';
+  ctx.fill();
+
+  // Line stroke
+  ctx.beginPath();
+  traceCurve();
+  ctx.strokeStyle = '#c2502b';
+  ctx.lineWidth = 2;
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.stroke();
+}
+
+const PriceHistory = memo(function PriceHistory({ history }) {
+  const container = useRef(null);
+  const canvas = useRef(null);
+
+  useEffect(() => {
+    const draw = () => drawPriceChart(canvas.current, history);
+    draw();
+
+    if (typeof ResizeObserver === 'undefined' || !container.current) return undefined;
+    const observer = new ResizeObserver(draw);
+    observer.observe(container.current);
+    return () => observer.disconnect();
+  }, [history]);
+
+  return (
+    <div className="price-chart" data-testid="price-chart" ref={container}>
+      <canvas
+        ref={canvas}
+        aria-label="A4 price over the last six months"
+        role="img"
+        style={{ width: '100%', height: '100%', display: 'block' }}
+      />
+    </div>
+  );
+});
+
+const ReviewItem = memo(function ReviewItem({ review, getFormattedDate }) {
+  const { long, ago } = getFormattedDate(review.createdAt);
   return (
     <li className="review reveal" data-testid="review-item">
       <div className="review-head">
@@ -75,12 +213,12 @@ function ReviewItem({ review }) {
         {review.author}
         {review.verified && <span className="verified"><Icon name="circle-check" /> Verified buyer</span>}
         <span>Size {review.size}</span>
-        <time dateTime={review.createdAt} title={longDate(review.createdAt)}>{timeAgo(review.createdAt)}</time>
+        <time dateTime={review.createdAt} title={long}>{ago}</time>
         <span className="helpful"><Icon name="thumbs-up" /> {review.helpful}</span>
       </p>
     </li>
   );
-}
+});
 
 export default function Product() {
   const { slug } = useParams();
@@ -105,6 +243,27 @@ export default function Product() {
     if (product) document.title = `${product.title} by ${product.artist} — Lumen Prints`;
   }, [product]);
 
+  const histogram = useMemo(() => {
+    if (!product?.reviews) return {};
+    return product.reviews.reduce((acc, review) => {
+      (acc[review.rating] ??= []).push(review);
+      return acc;
+    }, {});
+  }, [product?.reviews]);
+
+  const formatReviewDate = useMemo(() => {
+    const now = Date.now();
+    const cache = new Map();
+    return (createdAt) => {
+      let entry = cache.get(createdAt);
+      if (!entry) {
+        entry = { long: longDate(createdAt), ago: timeAgo(createdAt, now) };
+        cache.set(createdAt, entry);
+      }
+      return entry;
+    };
+  }, [product]);
+
   if (product === undefined) {
     return (
       <div className="container page-spinner" role="status">
@@ -115,10 +274,6 @@ export default function Product() {
   }
   if (product === null) return <NotFound />;
 
-  const histogram = product.reviews.reduce((acc, review) => {
-    (acc[review.rating] ??= []).push(review);
-    return acc;
-  }, {});
   const reviews = showAll ? product.reviews : product.reviews.slice(0, 5);
   const soldPct = Math.round((product.edition.sold / product.edition.size) * 100);
 
@@ -233,6 +388,7 @@ export default function Product() {
             height={1300}
             loading="lazy"
             decoding="async"
+            fetchPriority="low"
             className="room-bg"
           />
           <div className="room-frame">
@@ -245,6 +401,7 @@ export default function Product() {
               height={product.imageHeight || 1200}
               loading="lazy"
               decoding="async"
+              fetchPriority="low"
             />
           </div>
         </div>
@@ -273,7 +430,7 @@ export default function Product() {
           <div className="col-lg-8">
             <ul className="review-list" data-testid="review-list">
               {reviews.map((r) => (
-                <ReviewItem key={r.id} review={r} />
+                <ReviewItem key={r.id} review={r} getFormattedDate={formatReviewDate} />
               ))}
             </ul>
             {!showAll && product.reviews.length > 5 && (
