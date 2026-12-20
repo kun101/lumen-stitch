@@ -200,19 +200,24 @@ export function createApiRouter({ dataDir = DATA, fsPromises, onWordVector, onRe
   // Catalogue
   // ---------------------------------------------------------------------------
 
+const STORE_CONFIG = Object.freeze({
+  currency: 'USD',
+  freeShippingThreshold: 100,
+  shippingFlatRate: 8,
+  hero: Object.freeze({
+    title: 'Art that slows the room down',
+    subtitle: 'Archival generative prints from independent artists, printed to order on cotton rag paper.',
+    image: '/images/hero.png',
+    cta: 'Shop the collection',
+  }),
+  promo: Object.freeze({
+    text: 'Free shipping on orders over $100. New customers save 10% with code',
+    code: 'LUMEN10',
+  }),
+});
+
   router.get('/config', (req, res) => {
-    res.json({
-      currency: 'USD',
-      freeShippingThreshold: 100,
-      shippingFlatRate: 8,
-      hero: {
-        title: 'Art that slows the room down',
-        subtitle: 'Archival generative prints from independent artists, printed to order on cotton rag paper.',
-        image: '/images/hero.png',
-        cta: 'Shop the collection',
-      },
-      promo: { text: 'Free shipping on orders over $100. New customers save 10% with code', code: 'LUMEN10' },
-    });
+    res.json(STORE_CONFIG);
   });
 
   router.get('/products', async (req, res) => {
@@ -298,6 +303,28 @@ export function createApiRouter({ dataDir = DATA, fsPromises, onWordVector, onRe
 
   router.use((req, res) => res.status(404).json({ error: 'Not found' }));
 
+  async function getProductBootstrap(slug) {
+    const products = await readJSON('products.json');
+    const rawProduct = getProductsBySlug(products).get(slug);
+    if (!rawProduct) {
+      return { product: null, productsRef: products, reviewsIndexRef: null };
+    }
+    const reviewsIndex = await loadReviewsIndex();
+    const derived = getDerivedCatalogue(products, reviewsIndex);
+    const product = derived.byId.get(rawProduct.id);
+    return {
+      product: {
+        ...product,
+        reviews: product.reviews.slice(0, 5),
+        related: getRelated(product, derived, reviewsIndex),
+      },
+      productsRef: products,
+      reviewsIndexRef: reviewsIndex,
+    };
+  }
+
+  router.getConfig = () => STORE_CONFIG;
+  router.getProductBootstrap = getProductBootstrap;
   router.getReviews = getReviews;
   router.clearCache = () => {
     fileCache.clear();

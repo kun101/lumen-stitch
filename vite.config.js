@@ -33,6 +33,7 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     emptyOutDir: false,
+    manifest: 'manifest.json',
   },
   server: {
     // `npm run dev` serves the UI; run `npm run build && npm start` in another terminal for the API.

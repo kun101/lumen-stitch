@@ -1,67 +1,18 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import {
-  CategoryScale,
-  Chart,
-  Filler,
-  LinearScale,
-  LineController,
-  LineElement,
-  PointElement,
-} from 'chart.js';
 import { useApp } from '../context/AppContext.jsx';
 import ProductCard from '../components/ProductCard.jsx';
 import Stars from '../components/Stars.jsx';
 import Icon from '../components/Icon.jsx';
 import NotFound from './NotFound.jsx';
-import { CATEGORY_LABELS, SIZE_LABELS, formatPrice, longDate, shortDate, timeAgo } from '../lib/format.js';
+import { consumeBootstrappedProduct } from '../lib/bootstrap.js';
+import { CATEGORY_LABELS, SIZE_LABELS, formatPrice, longDate, timeAgo } from '../lib/format.js';
 import { PRODUCT_WIDTHS, ROOM_WIDTHS, webpSrcSet } from '../lib/images.js';
 import { useReveal } from '../lib/useReveal.js';
 
-Chart.register(
-  LineController,
-  LineElement,
-  PointElement,
-  CategoryScale,
-  LinearScale,
-  Filler,
-);
+const PriceHistory = lazy(() => import('../components/PriceHistory.jsx'));
 
-function PriceHistory({ history }) {
-  const canvas = useRef(null);
-  useEffect(() => {
-    const chart = new Chart(canvas.current, {
-      type: 'line',
-      data: {
-        labels: history.map((h) => shortDate(h.date)),
-        datasets: [{
-          data: history.map((h) => h.price),
-          borderColor: '#c2502b',
-          backgroundColor: 'rgba(194, 80, 43, 0.08)',
-          fill: true,
-          tension: 0.3,
-          pointRadius: 0,
-          borderWidth: 2,
-        }],
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: { legend: { display: false } },
-        scales: {
-          x: { grid: { display: false }, ticks: { maxTicksLimit: 6, color: '#6f6a63' } },
-          y: { ticks: { callback: (v) => `$${v}`, color: '#6f6a63' }, grid: { color: '#ece6dc' } },
-        },
-      },
-    });
-    return () => chart.destroy();
-  }, [history]);
-  return (
-    <div className="price-chart" data-testid="price-chart">
-      <canvas ref={canvas} aria-label="A4 price over the last six months" role="img" />
-    </div>
-  );
-}
+const priceChartFallback = <div className="price-chart" data-testid="price-chart" />;
 
 function ReviewItem({ review }) {
   return (
@@ -85,20 +36,30 @@ function ReviewItem({ review }) {
 export default function Product() {
   const { slug } = useParams();
   const { addToCart } = useApp();
-  const [product, setProduct] = useState(undefined);
+  const [product, setProduct] = useState(() => consumeBootstrappedProduct(slug));
   const [size, setSize] = useState('A4');
   const [quantity, setQuantity] = useState(1);
   const [showAll, setShowAll] = useState(false);
+  const prevSlugRef = useRef(slug);
   useReveal();
 
   useEffect(() => {
-    setProduct(undefined);
-    setSize('A4');
-    setQuantity(1);
-    setShowAll(false);
+    let cancelled = false;
+    if (prevSlugRef.current !== slug) {
+      prevSlugRef.current = slug;
+      setProduct(undefined);
+      setSize('A4');
+      setQuantity(1);
+      setShowAll(false);
+    }
     fetch(`/api/products/${slug}`)
       .then((r) => (r.ok ? r.json() : null))
-      .then(setProduct);
+      .then((data) => {
+        if (!cancelled) setProduct(data);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [slug]);
 
   useEffect(() => {
@@ -217,7 +178,9 @@ export default function Product() {
         </div>
         <div className="col-lg-5">
           <h2>Price history</h2>
-          <PriceHistory history={product.priceHistory} />
+          <Suspense fallback={priceChartFallback}>
+            <PriceHistory history={product.priceHistory} />
+          </Suspense>
         </div>
       </section>
 

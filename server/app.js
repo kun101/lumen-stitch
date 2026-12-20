@@ -27,11 +27,20 @@ export function createApp({ distDir = DIST, apiRouter = api, fsPromises } = {}) 
 
   app.use('/api', createDynamicApiCompressionMiddleware({ threshold: 1024 }), apiRouter);
 
+  app.use((req, res, next) => {
+    if (req.path.startsWith('/assets/')) {
+      res.set('Cache-Control', 'public, max-age=31536000, immutable');
+    } else if (req.path.startsWith('/images/') || req.path.startsWith('/fonts/')) {
+      res.set('Cache-Control', 'public, max-age=86400');
+    }
+    next();
+  });
+
   app.use(createPrecompressedStaticMiddleware(distDir));
   app.use(express.static(distDir, { etag: false, lastModified: false, cacheControl: false, index: false }));
 
   // Single-page app: every other route is rendered in the browser.
-  app.get('/{*path}', createSpaFallbackHandler(distDir, { htmlCache, fsPromises }));
+  app.get('/{*path}', createSpaFallbackHandler(distDir, { htmlCache, fsPromises, apiRouter }));
 
   return app;
 }
