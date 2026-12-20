@@ -47,7 +47,7 @@ export function createApp({ distDir = DIST, apiRouter = api, fsPromises } = {}) 
   );
 
   // Single-page app: every other route is rendered in the browser.
-  app.get('/{*path}', createSpaFallbackHandler(distDir, { htmlCache, fsPromises }));
+  app.get('/{*path}', createSpaFallbackHandler(distDir, { htmlCache, fsPromises, apiRouter }));
 
   return app;
 }

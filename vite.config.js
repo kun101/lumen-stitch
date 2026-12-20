@@ -1,8 +1,11 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { PurgeCSS } from 'purgecss';
+import { STORE_CONFIG } from './server/api.js';
+import { buildHomeHeadTags, injectRouteHints } from './server/compression.js';
 
 const ROOT_DIR = fileURLToPath(new URL('.', import.meta.url));
 
@@ -62,11 +65,34 @@ function inlineBuiltCss() {
   };
 }
 
+function prerenderHomeRouteHints() {
+  return {
+    name: 'prerender-home-route-hints',
+    apply: 'build',
+    closeBundle() {
+      const distDir = path.join(ROOT_DIR, 'dist');
+      const htmlPath = path.join(distDir, 'index.html');
+      const manifestPath = path.join(distDir, 'manifest.json');
+      if (!fs.existsSync(htmlPath) || !fs.existsSync(manifestPath)) return;
+
+      const baseHtml = fs.readFileSync(htmlPath, 'utf8');
+      const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+      const headTags = buildHomeHeadTags(manifest, STORE_CONFIG.hero.image);
+      const html = injectRouteHints(baseHtml, {
+        headTags,
+        bootstrapData: { config: STORE_CONFIG },
+      });
+      fs.writeFileSync(htmlPath, html, 'utf8');
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), purgeBootstrapCss(), inlineBuiltCss()],
+  plugins: [react(), purgeBootstrapCss(), inlineBuiltCss(), prerenderHomeRouteHints()],
   build: {
     outDir: 'dist',
     emptyOutDir: false,
+    manifest: 'manifest.json',
   },
   server: {
     // `npm run dev` serves the UI; run `npm run build && npm start` in another terminal for the API.

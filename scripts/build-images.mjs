@@ -12,13 +12,13 @@ const DIST_IMAGES = path.join(DIST, 'images');
 const WEBP_OPTIONS = { quality: 82, effort: 4 };
 
 const SINGLE_ASSETS = [
-  { relPath: 'hero.png', widths: [800, 1600, 2400] },
+  { relPath: 'hero.png', widths: [800, 1200, 1600, 2400] },
   { relPath: 'room.png', widths: [800, 1600] },
   { relPath: 'logo.png', widths: [72] },
 ];
 
 const DIR_ASSETS = [
-  { dir: 'products', widths: [400, 800, 1200] },
+  { dir: 'products', widths: [400, 640, 800, 1200] },
   { dir: 'avatars', widths: [112] },
 ];
 

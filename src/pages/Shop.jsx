@@ -10,7 +10,6 @@ import { useReveal } from '../lib/useReveal.js';
 export default function Shop() {
   const { products, productsLoaded } = useApp();
   const [params, setParams] = useSearchParams();
-  useReveal();
 
   const query = params.get('q') || '';
   const [searchInput, setSearchInput] = useState(query);
@@ -100,6 +99,7 @@ export default function Shop() {
       ),
     [products, deferredQuery, categories, price, sort],
   );
+  useReveal([results]);
   const suggestion = useMemo(
     () => (results.length === 0 ? suggestTerm(deferredQuery, products) : null),
     [results.length, deferredQuery, products],

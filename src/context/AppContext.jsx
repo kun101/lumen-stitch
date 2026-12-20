@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { trackEvent } from '../lib/analytics.js';
+import { getBootstrappedConfig } from '../lib/bootstrap.js';
 
 const AppContext = createContext(null);
 export const useApp = () => useContext(AppContext);
@@ -15,7 +16,7 @@ function readCart() {
 }
 
 export function AppProvider({ children }) {
-  const [config, setConfig] = useState(null);
+  const [config, setConfig] = useState(getBootstrappedConfig);
   const [products, setProducts] = useState([]);
   const [productsLoaded, setProductsLoaded] = useState(false);
   const [testimonials, setTestimonials] = useState([]);
