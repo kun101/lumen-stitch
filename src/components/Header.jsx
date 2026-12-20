@@ -1,14 +1,30 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, NavLink } from 'react-router-dom';
-import { useApp } from '../context/AppContext.jsx';
+import { useCart } from '../context/AppContext.jsx';
 import { LOGO_WIDTHS, webpSrcSet } from '../lib/images.js';
 import Icon from './Icon.jsx';
 
 export default function Header() {
-  const { cart, scrollY } = useApp();
+  const { cart } = useCart();
+  const [scrolled, setScrolled] = useState(() => typeof window !== 'undefined' && window.scrollY > 40);
+  const scrolledRef = useRef(scrolled);
+
+  useEffect(() => {
+    const onScroll = () => {
+      const next = window.scrollY > 40;
+      if (next !== scrolledRef.current) {
+        scrolledRef.current = next;
+        setScrolled(next);
+      }
+    };
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
   const count = cart.reduce((sum, item) => sum + item.quantity, 0);
   return (
-    <header className={`site-header ${scrollY > 40 ? 'is-scrolled' : ''}`}>
+    <header className={`site-header ${scrolled ? 'is-scrolled' : ''}`}>
       <div className="container d-flex align-items-center justify-content-between">
         <Link to="/" className="brand" aria-label="Lumen Prints home">
           <img

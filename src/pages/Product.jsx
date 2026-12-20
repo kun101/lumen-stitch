@@ -1,6 +1,6 @@
 import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { useApp } from '../context/AppContext.jsx';
+import { useCartActions, useCatalog } from '../context/AppContext.jsx';
 import ProductCard from '../components/ProductCard.jsx';
 import Stars from '../components/Stars.jsx';
 import Icon from '../components/Icon.jsx';
@@ -223,7 +223,8 @@ const ReviewItem = memo(function ReviewItem({ review, getFormattedDate }) {
 
 export default function Product() {
   const { slug } = useParams();
-  const { addToCart, products } = useApp();
+  const { addToCart } = useCartActions();
+  const { products } = useCatalog();
   const [product, setProduct] = useState(() => consumeBootstrappedProduct(slug));
   const [size, setSize] = useState('A4');
   const [quantity, setQuantity] = useState(1);

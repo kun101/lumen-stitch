@@ -1,9 +1,9 @@
 import React from 'react';
-import { useApp } from '../context/AppContext.jsx';
+import { useToast } from '../context/AppContext.jsx';
 import Icon from './Icon.jsx';
 
 export default function Toast() {
-  const { toast } = useApp();
+  const { toast } = useToast();
   if (!toast) return null;
   return (
     <div className="toast-lp" role="status" data-testid="toast">

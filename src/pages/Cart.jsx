@@ -1,13 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useApp } from '../context/AppContext.jsx';
+import { useCart, useCartActions, useCatalog } from '../context/AppContext.jsx';
 import Icon from '../components/Icon.jsx';
 import { trackEvent } from '../lib/analytics.js';
 import { SIZE_LABELS, formatPrice } from '../lib/format.js';
 import { PRODUCT_WIDTHS, webpSrcSet } from '../lib/images.js';
 
 export default function Cart() {
-  const { cart, config, updateQuantity, removeLine, clearCart } = useApp();
+  const { config } = useCatalog();
+  const { cart } = useCart();
+  const { updateQuantity, removeLine, clearCart } = useCartActions();
   const [order, setOrder] = useState(null);
   const [error, setError] = useState(null);
   const [submitting, setSubmitting] = useState(false);

@@ -1,9 +1,18 @@
-import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { trackEvent } from '../lib/analytics.js';
 import { getBootstrappedConfig } from '../lib/bootstrap.js';
 
-const AppContext = createContext(null);
-export const useApp = () => useContext(AppContext);
+const CatalogContext = createContext(null);
+const CartStateContext = createContext(null);
+const CartActionsContext = createContext(null);
+const ToastStateContext = createContext(null);
+const ToastActionsContext = createContext(null);
+
+export const useCatalog = () => useContext(CatalogContext);
+export const useCart = () => useContext(CartStateContext);
+export const useCartActions = () => useContext(CartActionsContext);
+export const useToast = () => useContext(ToastStateContext);
+export const useToastActions = () => useContext(ToastActionsContext);
 
 const CART_KEY = 'lumen-cart';
 
@@ -15,16 +24,12 @@ function readCart() {
   }
 }
 
-export function AppProvider({ children }) {
+export function CatalogProvider({ children }) {
   const [config, setConfig] = useState(getBootstrappedConfig);
   const [products, setProducts] = useState([]);
   const [productsLoaded, setProductsLoaded] = useState(false);
   const [testimonials, setTestimonials] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [cart, setCart] = useState(readCart);
-  const [scrollY, setScrollY] = useState(0);
-  const [slide, setSlide] = useState(0);
-  const [toast, setToast] = useState(null);
   const testimonialsRequestedRef = useRef(false);
 
   // Fetch global store config and catalogue in parallel without blocking route mounting.
@@ -66,18 +71,50 @@ export function AppProvider({ children }) {
       });
   }, []);
 
-  // Header style depends on scroll position.
-  useEffect(() => {
-    const onScroll = () => setScrollY(window.scrollY);
-    window.addEventListener('scroll', onScroll);
-    return () => window.removeEventListener('scroll', onScroll);
+  const value = useMemo(
+    () => ({ config, products, productsLoaded, testimonials, loadTestimonials, loading }),
+    [config, products, productsLoaded, testimonials, loadTestimonials, loading],
+  );
+
+  return <CatalogContext.Provider value={value}>{children}</CatalogContext.Provider>;
+}
+
+export function ToastProvider({ children }) {
+  const [toast, setToast] = useState(null);
+  const timeoutRef = useRef(null);
+
+  useEffect(() => () => {
+    if (timeoutRef.current !== null) {
+      clearTimeout(timeoutRef.current);
+    }
   }, []);
 
-  // Featured carousel autoplay.
-  useEffect(() => {
-    const id = setInterval(() => setSlide((s) => s + 1), 5000);
-    return () => clearInterval(id);
+  const showToast = useCallback((message) => {
+    if (timeoutRef.current !== null) {
+      clearTimeout(timeoutRef.current);
+    }
+    setToast(message);
+    timeoutRef.current = setTimeout(() => {
+      timeoutRef.current = null;
+      setToast(null);
+    }, 3000);
   }, []);
+
+  const stateValue = useMemo(() => ({ toast }), [toast]);
+  const actionsValue = useMemo(() => ({ showToast }), [showToast]);
+
+  return (
+    <ToastActionsContext.Provider value={actionsValue}>
+      <ToastStateContext.Provider value={stateValue}>
+        {children}
+      </ToastStateContext.Provider>
+    </ToastActionsContext.Provider>
+  );
+}
+
+export function CartProvider({ children }) {
+  const [cart, setCart] = useState(readCart);
+  const { showToast } = useToastActions();
 
   useEffect(() => {
     try {
@@ -87,12 +124,7 @@ export function AppProvider({ children }) {
     }
   }, [cart]);
 
-  const showToast = (message) => {
-    setToast(message);
-    setTimeout(() => setToast(null), 3000);
-  };
-
-  const addToCart = (product, size, quantity) => {
+  const addToCart = useCallback((product, size, quantity) => {
     setCart((current) => {
       const next = current.map((l) => ({ ...l }));
       const line = next.find((l) => l.productId === product.id && l.size === size);
@@ -102,22 +134,39 @@ export function AppProvider({ children }) {
     });
     trackEvent('add_to_cart', { productId: product.id, size, quantity });
     showToast(`Added “${product.title}” (${size}) to your cart`);
-  };
+  }, [showToast]);
 
-  const updateQuantity = (productId, size, quantity) => {
+  const updateQuantity = useCallback((productId, size, quantity) => {
     setCart((current) => current.map((l) => (l.productId === productId && l.size === size ? { ...l, quantity: Math.max(1, Math.min(10, quantity)) } : l)));
-  };
+  }, []);
 
-  const removeLine = (productId, size) => {
+  const removeLine = useCallback((productId, size) => {
     setCart((current) => current.filter((l) => !(l.productId === productId && l.size === size)));
-  };
+  }, []);
 
-  const clearCart = () => setCart([]);
+  const clearCart = useCallback(() => setCart([]), []);
 
-  const value = {
-    config, products, productsLoaded, testimonials, loadTestimonials, loading,
-    cart, addToCart, updateQuantity, removeLine, clearCart,
-    scrollY, slide, setSlide, toast, showToast,
-  };
-  return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
+  const stateValue = useMemo(() => ({ cart }), [cart]);
+  const actionsValue = useMemo(
+    () => ({ addToCart, updateQuantity, removeLine, clearCart }),
+    [addToCart, updateQuantity, removeLine, clearCart],
+  );
+
+  return (
+    <CartActionsContext.Provider value={actionsValue}>
+      <CartStateContext.Provider value={stateValue}>
+        {children}
+      </CartStateContext.Provider>
+    </CartActionsContext.Provider>
+  );
+}
+
+export function AppProvider({ children }) {
+  return (
+    <CatalogProvider>
+      <ToastProvider>
+        <CartProvider>{children}</CartProvider>
+      </ToastProvider>
+    </CatalogProvider>
+  );
 }

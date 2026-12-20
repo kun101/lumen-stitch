@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useApp } from '../context/AppContext.jsx';
+import { useCatalog } from '../context/AppContext.jsx';
 import Icon from './Icon.jsx';
 
 const DISMISSED_KEY = 'lumen-promo-dismissed';
@@ -17,7 +17,7 @@ function isPromoVisible() {
 }
 
 export default function PromoBanner() {
-  const { config } = useApp();
+  const { config } = useCatalog();
   const [visible, setVisible] = useState(isPromoVisible);
   const promo = config === null ? DEFAULT_PROMO : config.promo;
 
