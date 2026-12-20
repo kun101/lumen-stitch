@@ -1,10 +1,53 @@
 import express, { Router } from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import zlib from 'node:zlib';
 import _ from 'lodash';
+import { negotiateEncoding } from './compression.js';
 import { createStatValidatedCache } from './fileCache.js';
 
 const DATA = path.join(path.dirname(fileURLToPath(import.meta.url)), 'data');
+const COMPRESSION_THRESHOLD = 1024;
+
+export const STORE_CONFIG = Object.freeze({
+  currency: 'USD',
+  freeShippingThreshold: 100,
+  shippingFlatRate: 8,
+  hero: Object.freeze({
+    title: 'Art that slows the room down',
+    subtitle: 'Archival generative prints from independent artists, printed to order on cotton rag paper.',
+    image: '/images/hero.png',
+    cta: 'Shop the collection',
+  }),
+  promo: Object.freeze({
+    text: 'Free shipping on orders over $100. New customers save 10% with code',
+    code: 'LUMEN10',
+  }),
+});
+
+function compressBuffer(encoding, buf) {
+  return new Promise((resolve, reject) => {
+    const callback = (err, compressed) => {
+      if (err) reject(err);
+      else resolve(compressed);
+    };
+    if (encoding === 'br') {
+      zlib.brotliCompress(
+        buf,
+        {
+          params: {
+            [zlib.constants.BROTLI_PARAM_QUALITY]: 4,
+            [zlib.constants.BROTLI_PARAM_MODE]: zlib.constants.BROTLI_MODE_TEXT,
+            [zlib.constants.BROTLI_PARAM_SIZE_HINT]: buf.length,
+          },
+        },
+        callback,
+      );
+    } else {
+      zlib.gzip(buf, callback);
+    }
+  });
+}
 
 function matches(product, q) {
   const re = new RegExp(_.escapeRegExp(q), 'i');
@@ -104,7 +147,15 @@ function indexReviews(raw, onWordVector) {
   return { byProduct, wordVectors };
 }
 
-export function createApiRouter({ dataDir = DATA, fsPromises, onWordVector, onRelatedComputed } = {}) {
+export function createApiRouter({
+  dataDir = DATA,
+  fsPromises,
+  onWordVector,
+  onRelatedComputed,
+  onProductsSerialized,
+  onProductsCompressed,
+  compress = compressBuffer,
+} = {}) {
   const fileCache = createStatValidatedCache(fsPromises);
   const readJSON = (name) => fileCache.get(path.join(dataDir, name), JSON.parse);
 
@@ -161,8 +212,53 @@ export function createApiRouter({ dataDir = DATA, fsPromises, onWordVector, onRe
       byId,
       tagSets,
       relatedById: new Map(),
+      productsResponseCache: new Map(),
     };
     return derivedCache;
+  }
+
+  function getProductsResponseEntry(derived, summary, sortKey) {
+    const key = `${summary ? 'summary' : 'full'}:${sortKey}`;
+    let entry = derived.productsResponseCache.get(key);
+    if (!entry) {
+      const source = summary ? derived.summaryProducts : derived.ratedProducts;
+      const sorted = SORTS[sortKey](source);
+      if (onProductsSerialized) onProductsSerialized(key);
+      const identity = Buffer.from(JSON.stringify({ total: sorted.length, products: sorted }), 'utf8');
+      entry = {
+        key,
+        identity,
+        br: null,
+        brPromise: null,
+        gzip: null,
+        gzipPromise: null,
+      };
+      derived.productsResponseCache.set(key, entry);
+    }
+    return entry;
+  }
+
+  function getCompressedProductsBuffer(entry, encoding) {
+    const bufProp = encoding === 'br' ? 'br' : 'gzip';
+    const promiseProp = encoding === 'br' ? 'brPromise' : 'gzipPromise';
+    if (entry[bufProp]) return entry[bufProp];
+    if (entry[promiseProp]) return entry[promiseProp];
+
+    if (onProductsCompressed) onProductsCompressed(entry.key, encoding);
+    const promise = Promise.resolve()
+      .then(() => compress(encoding, entry.identity))
+      .then((buf) => {
+        entry[bufProp] = buf;
+        return buf;
+      })
+      .finally(() => {
+        if (entry[promiseProp] === promise) {
+          entry[promiseProp] = null;
+        }
+      });
+
+    entry[promiseProp] = promise;
+    return promise;
   }
 
   // "Customers also liked": tag overlap plus similarity of what reviewers wrote.
@@ -194,27 +290,26 @@ export function createApiRouter({ dataDir = DATA, fsPromises, onWordVector, onRe
   }
 
   const router = Router();
+  router.use((req, res, next) => {
+    if (req.method === 'GET' || req.method === 'HEAD') {
+      res.setHeader('Cache-Control', 'no-cache');
+    } else {
+      res.setHeader('Cache-Control', 'no-store');
+    }
+    const originalWriteHead = res.writeHead;
+    res.writeHead = function writeHeadWithApiErrorNoStore(statusCode, ...args) {
+      if (statusCode >= 400) {
+        this.setHeader('Cache-Control', 'no-store');
+      }
+      return originalWriteHead.call(this, statusCode, ...args);
+    };
+    next();
+  });
   router.use(express.json({ limit: '1mb' }));
 
   // ---------------------------------------------------------------------------
   // Catalogue
   // ---------------------------------------------------------------------------
-
-const STORE_CONFIG = Object.freeze({
-  currency: 'USD',
-  freeShippingThreshold: 100,
-  shippingFlatRate: 8,
-  hero: Object.freeze({
-    title: 'Art that slows the room down',
-    subtitle: 'Archival generative prints from independent artists, printed to order on cotton rag paper.',
-    image: '/images/hero.png',
-    cta: 'Shop the collection',
-  }),
-  promo: Object.freeze({
-    text: 'Free shipping on orders over $100. New customers save 10% with code',
-    code: 'LUMEN10',
-  }),
-});
 
   router.get('/config', (req, res) => {
     res.json(STORE_CONFIG);
@@ -224,8 +319,33 @@ const STORE_CONFIG = Object.freeze({
     const [products, reviewsIndex] = await Promise.all([readJSON('products.json'), loadReviewsIndex()]);
     const { q, category, sort = 'featured', minPrice, maxPrice, fields } = req.query;
     const summary = fields === 'summary' || req.get('x-fields') === 'summary';
+    const sortKey = typeof sort === 'string' && Object.hasOwn(SORTS, sort) ? sort : 'featured';
     res.vary('X-Fields');
     const derived = getDerivedCatalogue(products, reviewsIndex);
+
+    if (!q && !category && !minPrice && !maxPrice) {
+      const entry = getProductsResponseEntry(derived, summary, sortKey);
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+
+      if (entry.identity.length > COMPRESSION_THRESHOLD) {
+        res.vary('Accept-Encoding');
+        const encoding = negotiateEncoding(req.headers['accept-encoding']);
+        if (encoding) {
+          try {
+            const compressed = await getCompressedProductsBuffer(entry, encoding);
+            res.setHeader('Content-Encoding', encoding);
+            res.setHeader('Content-Length', compressed.length);
+            return res.send(compressed);
+          } catch {
+            // Fall back to identity buffer if compression fails; in-flight promise is already cleared.
+          }
+        }
+      }
+
+      res.setHeader('Content-Length', entry.identity.length);
+      return res.send(entry.identity);
+    }
+
     let list = summary ? derived.summaryProducts : derived.ratedProducts;
     if (q) list = list.filter((p) => matches(p, String(q)));
     if (category) {
@@ -234,7 +354,7 @@ const STORE_CONFIG = Object.freeze({
     }
     if (minPrice) list = list.filter((p) => p.prices.A4 >= Number(minPrice));
     if (maxPrice) list = list.filter((p) => p.prices.A4 <= Number(maxPrice));
-    list = (SORTS[sort] || SORTS.featured)(list);
+    list = SORTS[sortKey](list);
     res.json({ total: list.length, products: list });
   });
 

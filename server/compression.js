@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -13,6 +14,46 @@ const COMPRESSIBLE_EXTENSIONS = new Set([
 ]);
 
 const COMPRESSIBLE_CONTENT_TYPE_RE = /^(?:application\/(?:json|javascript|xml)|text\/|image\/svg\+xml)/i;
+
+const CACHE_CONTROL_IMMUTABLE = 'public, max-age=31536000, immutable';
+const CACHE_CONTROL_STATIC = 'public, max-age=86400';
+const CACHE_CONTROL_REVALIDATE = 'no-cache';
+
+const UNHASHED_STATIC_PREFIXES = ['/images/', '/fonts/', '/vendor/', '/css/'];
+
+/**
+ * Returns the tiered Cache-Control header for a static asset path under dist/.
+ */
+export function getStaticCacheControl(urlPath) {
+  if (urlPath.startsWith('/assets/')) {
+    return CACHE_CONTROL_IMMUTABLE;
+  }
+  for (let i = 0; i < UNHASHED_STATIC_PREFIXES.length; i++) {
+    if (urlPath.startsWith(UNHASHED_STATIC_PREFIXES[i])) {
+      return CACHE_CONTROL_STATIC;
+    }
+  }
+  return CACHE_CONTROL_REVALIDATE;
+}
+
+function computeWeakEtag(buf, encoding) {
+  const hash = crypto.createHash('sha256').update(buf).digest('base64url').slice(0, 27);
+  const suffix = encoding ? `-${encoding}` : '';
+  return `W/"${buf.length.toString(16)}-${hash}${suffix}"`;
+}
+
+function computeStatWeakEtag(stats, encoding) {
+  const suffix = encoding ? `-${encoding}` : '';
+  return `W/"${stats.size.toString(16)}-${Math.trunc(stats.mtimeMs).toString(16)}${suffix}"`;
+}
+
+function sendNotModified(res) {
+  res.removeHeader('Content-Type');
+  res.removeHeader('Content-Length');
+  res.removeHeader('Transfer-Encoding');
+  res.removeHeader('Content-Encoding');
+  return res.status(304).end();
+}
 
 /**
  * Negotiate best supported encoding ('br', 'gzip', or null) from Accept-Encoding.
@@ -82,8 +123,26 @@ function scanPrecompressedFiles(distDir) {
         const relPath = '/' + path.relative(distDir, fullPath).split(path.sep).join('/');
         const brPath = `${fullPath}.br`;
         const gzPath = `${fullPath}.gz`;
-        const br = fs.existsSync(brPath) ? { filePath: brPath, size: fs.statSync(brPath).size } : null;
-        const gz = fs.existsSync(gzPath) ? { filePath: gzPath, size: fs.statSync(gzPath).size } : null;
+        let br = null;
+        if (fs.existsSync(brPath)) {
+          const stat = fs.statSync(brPath);
+          br = {
+            filePath: brPath,
+            size: stat.size,
+            lastModified: stat.mtime.toUTCString(),
+            etag: computeStatWeakEtag(stat, 'br'),
+          };
+        }
+        let gz = null;
+        if (fs.existsSync(gzPath)) {
+          const stat = fs.statSync(gzPath);
+          gz = {
+            filePath: gzPath,
+            size: stat.size,
+            lastModified: stat.mtime.toUTCString(),
+            etag: computeStatWeakEtag(stat, 'gzip'),
+          };
+        }
         index.set(relPath, { br, gz });
       }
     }
@@ -129,6 +188,14 @@ export function createPrecompressedStaticMiddleware(distDir) {
     const variant = encoding === 'br' ? entry.br : encoding === 'gzip' ? entry.gz : null;
     if (!variant) return next();
 
+    res.setHeader('Cache-Control', getStaticCacheControl(decodedPath));
+    res.setHeader('ETag', variant.etag);
+    res.setHeader('Last-Modified', variant.lastModified);
+
+    if (req.fresh) {
+      return sendNotModified(res);
+    }
+
     res.type(path.extname(decodedPath));
     res.setHeader('Content-Encoding', encoding);
     res.setHeader('Content-Length', variant.size);
@@ -152,9 +219,16 @@ export function createPrecompressedStaticMiddleware(distDir) {
 const brotliCompressAsync = promisify(zlib.brotliCompress);
 const gzipAsync = promisify(zlib.gzip);
 
-const HERO_WIDTHS = [800, 1600, 2400];
-const PRODUCT_WIDTHS = [400, 800, 1200];
+const HERO_WIDTHS = [800, 1200, 1600, 2400];
+const PRODUCT_WIDTHS = [400, 640, 800, 1200];
+const HERO_SIZES = '100vw';
+const PRODUCT_SIZES = '(max-width: 991px) calc(100vw - 104px), 1200px';
 const PNG_RE = /\.png$/i;
+
+const PRELOAD_START_MARKER = '<!--route-preloads:start-->';
+const PRELOAD_END_MARKER = '<!--route-preloads:end-->';
+const BOOTSTRAP_START_MARKER = '<!--route-bootstrap:start-->';
+const BOOTSTRAP_END_MARKER = '<!--route-bootstrap:end-->';
 
 const HTML_ESCAPE_RE = /[<>&\u2028\u2029]/g;
 const HTML_ESCAPE_MAP = {
@@ -181,14 +255,14 @@ function escapeAttr(str) {
     .replace(/>/g, '&gt;');
 }
 
-function buildWebpPreloadTag(pngPath, widths, defaultWidth, sizes) {
+export function buildWebpPreloadTag(pngPath, widths, defaultWidth, sizes) {
   if (!pngPath || !PNG_RE.test(pngPath)) return '';
   const href = pngPath.replace(PNG_RE, `-${defaultWidth}w.webp`);
   const srcset = widths.map((w) => `${pngPath.replace(PNG_RE, `-${w}w.webp`)} ${w}w`).join(', ');
   return `<link rel="preload" as="image" type="image/webp" href="${escapeAttr(href)}" imagesrcset="${escapeAttr(srcset)}" imagesizes="${escapeAttr(sizes)}" fetchpriority="high" />`;
 }
 
-function collectModulePreloads(manifest, entryKey) {
+export function collectModulePreloads(manifest, entryKey) {
   if (!manifest || !entryKey || !manifest[entryKey]) return [];
   const seenKeys = new Set();
   const files = [];
@@ -212,32 +286,45 @@ function collectModulePreloads(manifest, entryKey) {
   return files;
 }
 
-function injectRouteHints(baseHtml, { headTags, bootstrapData }) {
+export function buildHomeHeadTags(manifest, heroImage = '/images/hero.png') {
+  const headTags = [];
+  const heroPreload = buildWebpPreloadTag(heroImage, HERO_WIDTHS, 800, HERO_SIZES);
+  if (heroPreload) headTags.push(heroPreload);
+  const modulePreloads = collectModulePreloads(manifest, 'src/pages/Home.jsx');
+  for (const href of modulePreloads) {
+    headTags.push(`<link rel="modulepreload" crossorigin href="${escapeAttr(href)}" />`);
+  }
+  return headTags;
+}
+
+function replaceMarkerRegion(html, startMarker, endMarker, innerContent) {
+  const startIdx = html.indexOf(startMarker);
+  if (startIdx === -1) return html;
+  const endIdx = html.indexOf(endMarker, startIdx + startMarker.length);
+  if (endIdx === -1) return html;
+  const replacement = innerContent
+    ? `${startMarker}\n    ${innerContent}\n    ${endMarker}`
+    : `${startMarker}${endMarker}`;
+  return html.slice(0, startIdx) + replacement + html.slice(endIdx + endMarker.length);
+}
+
+export function injectRouteHints(baseHtml, { headTags, bootstrapData }) {
   let html = baseHtml;
-  const marker = '<!--route-preloads-->';
-  const markerIdx = html.indexOf(marker);
-  if (markerIdx !== -1) {
-    const replacement = headTags.length ? headTags.join('\n    ') : '';
-    html = html.slice(0, markerIdx) + replacement + html.slice(markerIdx + marker.length);
-  } else if (headTags.length) {
-    const headCloseIdx = html.indexOf('</head>');
-    if (headCloseIdx !== -1) {
-      html = html.slice(0, headCloseIdx) + '    ' + headTags.join('\n    ') + '\n  ' + html.slice(headCloseIdx);
-    }
-  }
-  if (bootstrapData !== null && bootstrapData !== undefined) {
-    const scriptTag = `<script id="__LUMEN_BOOTSTRAP__" type="application/json">${escapeJsonForHtml(bootstrapData)}</script>`;
-    const bodyCloseIdx = html.indexOf('</body>');
-    if (bodyCloseIdx !== -1) {
-      html = html.slice(0, bodyCloseIdx) + '    ' + scriptTag + '\n  ' + html.slice(bodyCloseIdx);
-    }
-  }
+  const headInner = headTags.length ? headTags.join('\n    ') : '';
+  html = replaceMarkerRegion(html, PRELOAD_START_MARKER, PRELOAD_END_MARKER, headInner);
+
+  const bootstrapInner = bootstrapData !== null && bootstrapData !== undefined
+    ? `<script id="__LUMEN_BOOTSTRAP__" type="application/json">${escapeJsonForHtml(bootstrapData)}</script>`
+    : '';
+  html = replaceMarkerRegion(html, BOOTSTRAP_START_MARKER, BOOTSTRAP_END_MARKER, bootstrapInner);
+
   return html;
 }
 
 /**
  * Serves the SPA index.html fallback with route-aware image preloads, lazy chunk
- * modulepreloads, XSS-safe inline bootstrap JSON, and in-memory Brotli/gzip caching
+ * modulepreloads, XSS-safe inline bootstrap JSON, tiered Cache-Control: no-cache,
+ * encoding-specific weak ETag / 304 revalidation, and in-memory Brotli/gzip caching
  * validated against file stats and server data freshness.
  */
 export function createSpaFallbackHandler(distDir, { htmlCache, fsPromises = fs.promises, apiRouter } = {}) {
@@ -269,7 +356,7 @@ export function createSpaFallbackHandler(distDir, { htmlCache, fsPromises = fs.p
       return {
         cacheKey: '/',
         entryKey: 'src/pages/Home.jsx',
-        imagePreload: buildWebpPreloadTag(heroImage, HERO_WIDTHS, 800, '100vw'),
+        imagePreload: buildWebpPreloadTag(heroImage, HERO_WIDTHS, 800, HERO_SIZES),
         bootstrapData: config ? { config } : null,
         productsRef: null,
         reviewsIndexRef: null,
@@ -315,7 +402,7 @@ export function createSpaFallbackHandler(distDir, { htmlCache, fsPromises = fs.p
           return {
             cacheKey: `/product/${product.slug}`,
             entryKey: 'src/pages/Product.jsx',
-            imagePreload: buildWebpPreloadTag(product.image, PRODUCT_WIDTHS, 800, '(max-width: 991px) 100vw, 58vw'),
+            imagePreload: buildWebpPreloadTag(product.image, PRODUCT_WIDTHS, 800, PRODUCT_SIZES),
             bootstrapData: { ...(config ? { config } : {}), productSlug: product.slug, product },
             productsRef,
             reviewsIndexRef,
@@ -351,7 +438,7 @@ export function createSpaFallbackHandler(distDir, { htmlCache, fsPromises = fs.p
     };
   }
 
-  async function getCompressedVariant(entry, encoding) {
+  async function getEncodedVariant(entry, encoding) {
     if (encoding === 'br') {
       if (!entry.brBuf) {
         entry.brBuf = await brotliCompressAsync(entry.rawBuf, {
@@ -361,16 +448,18 @@ export function createSpaFallbackHandler(distDir, { htmlCache, fsPromises = fs.p
             [zlib.constants.BROTLI_PARAM_SIZE_HINT]: entry.rawBuf.length,
           },
         });
+        entry.brEtag = computeWeakEtag(entry.brBuf, 'br');
       }
-      return entry.brBuf;
+      return { buf: entry.brBuf, etag: entry.brEtag };
     }
     if (encoding === 'gzip') {
       if (!entry.gzBuf) {
         entry.gzBuf = await gzipAsync(entry.rawBuf, { level: 6 });
+        entry.gzEtag = computeWeakEtag(entry.gzBuf, 'gzip');
       }
-      return entry.gzBuf;
+      return { buf: entry.gzBuf, etag: entry.gzEtag };
     }
-    return entry.rawBuf;
+    return { buf: entry.rawBuf, etag: entry.rawEtag };
   }
 
   return async function spaFallback(req, res) {
@@ -402,32 +491,43 @@ export function createSpaFallbackHandler(distDir, { htmlCache, fsPromises = fs.p
         bootstrapData: route.bootstrapData,
       });
 
+      const rawBuf = Buffer.from(html, 'utf8');
       entry = {
         baseHtml,
         manifest,
         productsRef: route.productsRef,
         reviewsIndexRef: route.reviewsIndexRef,
-        rawBuf: Buffer.from(html, 'utf8'),
+        rawBuf,
+        rawEtag: computeWeakEtag(rawBuf, null),
         brBuf: null,
+        brEtag: null,
         gzBuf: null,
+        gzEtag: null,
       };
       routeCache.set(route.cacheKey, entry);
     }
 
-    res.set('Cache-Control', 'no-store, max-age=0');
+    res.setHeader('Cache-Control', CACHE_CONTROL_REVALIDATE);
     res.vary('Accept-Encoding');
-    res.setHeader('Content-Type', 'text/html; charset=utf-8');
 
     const encoding = negotiateEncoding(req.headers['accept-encoding']);
-    if (encoding === 'br' || encoding === 'gzip') {
-      const compressed = await getCompressedVariant(entry, encoding);
-      res.setHeader('Content-Encoding', encoding);
-      res.setHeader('Content-Length', compressed.length);
-      return res.send(compressed);
+    const { buf, etag } = await getEncodedVariant(entry, encoding);
+    res.setHeader('ETag', etag);
+
+    if (req.fresh) {
+      return sendNotModified(res);
     }
 
-    res.setHeader('Content-Length', entry.rawBuf.length);
-    return res.send(entry.rawBuf);
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    if (encoding) {
+      res.setHeader('Content-Encoding', encoding);
+    }
+    res.setHeader('Content-Length', buf.length);
+
+    if (req.method === 'HEAD') {
+      return res.end();
+    }
+    return res.send(buf);
   };
 }
 
@@ -479,6 +579,15 @@ export function createDynamicApiCompressionMiddleware({ threshold = 1024 } = {})
       const encoding = negotiateEncoding(req.headers['accept-encoding']);
       if (!encoding) {
         return originalSend(body);
+      }
+
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        if (!res.getHeader('ETag')) {
+          res.setHeader('ETag', computeWeakEtag(rawBuf, encoding));
+        }
+        if (req.fresh) {
+          return sendNotModified(res);
+        }
       }
 
       // Preserve '; charset=utf-8' when Express's res.json() passes a string to res.send().

@@ -4,17 +4,25 @@ import { test, expect } from '@playwright/test';
 import { escapeJsonForHtml } from '../../server/compression.js';
 
 test.describe('route-aware HTML preloads, modulepreloads, and inline bootstrap', () => {
-  test('/ preloads hero WebP and Home lazy chunk, with inline config bootstrap', async ({ request }) => {
+  test('/ preloads hero WebP and Home lazy chunk, with inline config bootstrap and no-cache ETag revalidation', async ({ request }) => {
     const res = await request.get('/', { headers: { 'Accept-Encoding': 'identity' } });
     expect(res.ok()).toBe(true);
-    expect(res.headers()['cache-control']).toBe('no-store, max-age=0');
+    expect(res.headers()['cache-control']).toBe('no-cache');
     expect(res.headers()['vary']).toMatch(/accept-encoding/i);
+    expect(res.headers()['etag']).toBeTruthy();
+
+    const revalRes = await request.get('/', {
+      headers: { 'Accept-Encoding': 'identity', 'If-None-Match': res.headers()['etag'] },
+    });
+    expect(revalRes.status()).toBe(304);
+    expect(revalRes.headers()['cache-control']).toBe('no-cache');
 
     const html = await res.text();
     const imagePreloads = html.match(/<link\s+rel="preload"\s+as="image"[^>]*>/g) || [];
     expect(imagePreloads).toHaveLength(1);
     expect(imagePreloads[0]).toContain('href="/images/hero-800w.webp"');
-    expect(imagePreloads[0]).toContain('imagesrcset="/images/hero-800w.webp 800w, /images/hero-1600w.webp 1600w, /images/hero-2400w.webp 2400w"');
+    expect(imagePreloads[0]).toContain('imagesrcset="/images/hero-800w.webp 800w, /images/hero-1200w.webp 1200w, /images/hero-1600w.webp 1600w, /images/hero-2400w.webp 2400w"');
+    expect(imagePreloads[0]).toContain('imagesizes="100vw"');
     expect(imagePreloads[0]).toContain('fetchpriority="high"');
 
     expect(html).toMatch(/<link rel="modulepreload" crossorigin href="\/assets\/Home-[^"]+\.js" \/>/);
@@ -28,7 +36,7 @@ test.describe('route-aware HTML preloads, modulepreloads, and inline bootstrap',
     expect(bootstrap.product).toBeUndefined();
   });
 
-  test('/product/amber-bloom preloads product WebP and Product chunk (without hero or PriceHistory) and compresses cleanly', async ({ request }) => {
+  test('/product/amber-bloom preloads product WebP and Product chunk (without hero), compresses cleanly, and supports ETag/304', async ({ request }) => {
     const [brRes, gzRes, idRes] = await Promise.all([
       request.get('/product/amber-bloom', { headers: { 'Accept-Encoding': 'br' } }),
       request.get('/product/amber-bloom', { headers: { 'Accept-Encoding': 'gzip' } }),
@@ -37,15 +45,27 @@ test.describe('route-aware HTML preloads, modulepreloads, and inline bootstrap',
 
     expect(brRes.ok()).toBe(true);
     expect(brRes.headers()['content-encoding']).toBe('br');
-    expect(brRes.headers()['cache-control']).toBe('no-store, max-age=0');
+    expect(brRes.headers()['cache-control']).toBe('no-cache');
     expect(brRes.headers()['vary']).toMatch(/accept-encoding/i);
+    expect(brRes.headers()['etag']).toBeTruthy();
 
     expect(gzRes.ok()).toBe(true);
     expect(gzRes.headers()['content-encoding']).toBe('gzip');
-    expect(gzRes.headers()['cache-control']).toBe('no-store, max-age=0');
+    expect(gzRes.headers()['cache-control']).toBe('no-cache');
+    expect(gzRes.headers()['etag']).toBeTruthy();
+    expect(gzRes.headers()['etag']).not.toBe(brRes.headers()['etag']);
 
     expect(idRes.ok()).toBe(true);
     expect(idRes.headers()['content-encoding']).toBeUndefined();
+    expect(idRes.headers()['cache-control']).toBe('no-cache');
+    expect(idRes.headers()['etag']).toBeTruthy();
+    expect(idRes.headers()['etag']).not.toBe(brRes.headers()['etag']);
+
+    const br304 = await request.get('/product/amber-bloom', {
+      headers: { 'Accept-Encoding': 'br', 'If-None-Match': brRes.headers()['etag'] },
+    });
+    expect(br304.status()).toBe(304);
+    expect(br304.headers()['cache-control']).toBe('no-cache');
 
     const [brHtml, gzHtml, html] = await Promise.all([brRes.text(), gzRes.text(), idRes.text()]);
     expect(brHtml).toBe(html);
@@ -54,12 +74,12 @@ test.describe('route-aware HTML preloads, modulepreloads, and inline bootstrap',
     const imagePreloads = html.match(/<link\s+rel="preload"\s+as="image"[^>]*>/g) || [];
     expect(imagePreloads).toHaveLength(1);
     expect(imagePreloads[0]).toContain('href="/images/products/amber-bloom-800w.webp"');
-    expect(imagePreloads[0]).toContain('imagesrcset="/images/products/amber-bloom-400w.webp 400w, /images/products/amber-bloom-800w.webp 800w, /images/products/amber-bloom-1200w.webp 1200w"');
+    expect(imagePreloads[0]).toContain('imagesrcset="/images/products/amber-bloom-400w.webp 400w, /images/products/amber-bloom-640w.webp 640w, /images/products/amber-bloom-800w.webp 800w, /images/products/amber-bloom-1200w.webp 1200w"');
+    expect(imagePreloads[0]).toContain('imagesizes="(max-width: 991px) calc(100vw - 104px), 1200px"');
     expect(imagePreloads[0]).toContain('fetchpriority="high"');
     expect(html).not.toContain('hero-800w.webp');
 
     expect(html).toMatch(/<link rel="modulepreload" crossorigin href="\/assets\/Product-[^"]+\.js" \/>/);
-    expect(html).not.toMatch(/<link rel="modulepreload"[^>]+PriceHistory-[^"]+\.js/);
     expect(html).not.toMatch(/<link rel="modulepreload"[^>]+Home-[^"]+\.js/);
 
     const bootstrapMatch = html.match(/<script id="__LUMEN_BOOTSTRAP__" type="application\/json">([\s\S]*?)<\/script>/);
@@ -100,14 +120,12 @@ test.describe('route-aware HTML preloads, modulepreloads, and inline bootstrap',
     expect(errors).toEqual([]);
   });
 
-  test('Product chunk excludes chart.js into a separate lazy PriceHistory chunk', () => {
+  test('Product chunk remains lightweight and excludes chart.js', () => {
     const assetsDir = path.resolve('dist/assets');
     const files = fs.readdirSync(assetsDir);
 
     const productJs = files.find((f) => /^Product-.*\.js$/.test(f));
-    const priceHistoryJs = files.find((f) => /^PriceHistory-.*\.js$/.test(f));
     expect(productJs).toBeTruthy();
-    expect(priceHistoryJs).toBeTruthy();
 
     const productCode = fs.readFileSync(path.join(assetsDir, productJs), 'utf8');
     expect(productCode).not.toContain('chart.js');
