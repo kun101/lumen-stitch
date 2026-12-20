@@ -95,7 +95,7 @@ function FeaturedCarousel({ products }) {
 
 export default function Home() {
   const { config, products, testimonials, loadTestimonials } = useApp();
-  useReveal();
+  useReveal([products.length, testimonials.length]);
 
   useEffect(() => {
     document.title = 'Lumen Prints — Generative art prints';

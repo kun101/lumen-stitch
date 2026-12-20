@@ -229,7 +229,7 @@ export default function Product() {
   const [showAll, setShowAll] = useState(false);
   const [roomPreviewReady, setRoomPreviewReady] = useState(false);
   const mainImgRef = useRef(null);
-  useReveal();
+  useReveal([product?.id, showAll]);
 
   useEffect(() => {
     setProduct(undefined);
