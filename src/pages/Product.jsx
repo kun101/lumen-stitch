@@ -89,7 +89,7 @@ export default function Product() {
   const [size, setSize] = useState('A4');
   const [quantity, setQuantity] = useState(1);
   const [showAll, setShowAll] = useState(false);
-  useReveal();
+  useReveal([product?.id, showAll]);
 
   useEffect(() => {
     setProduct(undefined);
