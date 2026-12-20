@@ -48,19 +48,27 @@ export default function Shop() {
     setSearchInput(query);
   }, [query]);
 
-  const update = (changes) => {
+  const applyParamsUpdate = (mutate) => {
     startTransition(() => {
       setParams(
         (prev) => {
-          const next = new URLSearchParams(prev);
-          Object.entries(changes).forEach(([key, value]) => {
-            if (!value || value === 'any' || value === 'featured') next.delete(key);
-            else next.set(key, value);
-          });
+          const next = new URLSearchParams(
+            typeof window !== 'undefined' ? window.location.search : prev,
+          );
+          mutate(next);
           return next;
         },
         { replace: true },
       );
+    });
+  };
+
+  const update = (changes) => {
+    applyParamsUpdate((next) => {
+      Object.entries(changes).forEach(([key, value]) => {
+        if (!value || value === 'any' || value === 'featured') next.delete(key);
+        else next.set(key, value);
+      });
     });
   };
 
@@ -71,18 +79,11 @@ export default function Shop() {
   };
 
   const toggleCategory = (key) => {
-    startTransition(() => {
-      setParams(
-        (prev) => {
-          const next = new URLSearchParams(prev);
-          const current = (next.get('cat') || '').split(',').filter((c) => CATEGORY_LABELS[c]);
-          const updated = current.includes(key) ? current.filter((c) => c !== key) : [...current, key];
-          if (!updated.length) next.delete('cat');
-          else next.set('cat', updated.join(','));
-          return next;
-        },
-        { replace: true },
-      );
+    applyParamsUpdate((next) => {
+      const current = (next.get('cat') || '').split(',').filter((c) => CATEGORY_LABELS[c]);
+      const updated = current.includes(key) ? current.filter((c) => c !== key) : [...current, key];
+      if (!updated.length) next.delete('cat');
+      else next.set('cat', updated.join(','));
     });
   };
 

@@ -80,6 +80,22 @@ test('shop search input syncs with browser back and forward navigation', async (
   await expect(input).toHaveValue('amber');
 });
 
+test('rapid same-tick category and sort updates preserve all URL parameters', async ({ page }) => {
+  await page.goto('/shop?q=sea');
+  await expect(page.getByTestId('search-input')).toHaveValue('sea');
+
+  await page.evaluate(() => {
+    document.querySelector('[data-testid="category-geometric"]').click();
+    const sel = document.querySelector('[data-testid="sort-select"]');
+    sel.value = 'price-asc';
+    sel.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+
+  await expect(page).toHaveURL(/q=sea/);
+  await expect(page).toHaveURL(/cat=geometric/);
+  await expect(page).toHaveURL(/sort=price-asc/);
+});
+
 test('New badge parity across Home, Shop, and Product related cards', async ({ page, request }) => {
   const res = await request.get('/api/products');
   expect(res.ok()).toBeTruthy();
