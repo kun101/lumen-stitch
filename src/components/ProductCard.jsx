@@ -22,6 +22,7 @@ export default function ProductCard({ product }) {
             height={product.imageHeight || 1200}
             loading="lazy"
             decoding="async"
+            fetchPriority="low"
             data-testid="product-image"
           />
           {isNew && <span className="badge-new">New</span>}
