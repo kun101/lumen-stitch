@@ -861,6 +861,8 @@ a {
 .review {
   border-bottom: 1px solid var(--line);
   padding: 1.25rem 0;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 130px;
 }
 
 .review-head {

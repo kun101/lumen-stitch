@@ -28,8 +28,42 @@ function purgeBootstrapCss() {
   };
 }
 
+function inlineBuiltCss() {
+  return {
+    name: 'inline-built-css',
+    apply: 'build',
+    transformIndexHtml: {
+      order: 'post',
+      handler(html, ctx) {
+        if (!ctx?.bundle) return html;
+        return html.replace(/<link\b[^>]*>/gi, (tag) => {
+          if (!/\brel=(['"])stylesheet\1/i.test(tag)) return tag;
+          const hrefMatch = tag.match(/\bhref=(['"])(\/assets\/index-[^'"]+\.css)\1/i);
+          if (!hrefMatch) return tag;
+
+          const href = hrefMatch[2];
+          const assetKey = href.replace(/^\//, '');
+          const asset = ctx.bundle[assetKey];
+          if (!asset || asset.type !== 'asset') return tag;
+
+          const rawCss = typeof asset.source === 'string'
+            ? asset.source
+            : Buffer.from(asset.source).toString('utf8');
+          const safeCss = rawCss.replace(/<\/style/gi, '<\\/style');
+
+          return [
+            `<style>${safeCss}</style>`,
+            `<link rel="stylesheet" href="${href}" media="print" onload="this.media='all'">`,
+            `<noscript><link rel="stylesheet" href="${href}"></noscript>`,
+          ].join('\n    ');
+        });
+      },
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), purgeBootstrapCss()],
+  plugins: [react(), purgeBootstrapCss(), inlineBuiltCss()],
   build: {
     outDir: 'dist',
     emptyOutDir: false,
