@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { useCatalog } from '../context/AppContext.jsx';
 import ProductCard from '../components/ProductCard.jsx';
 import Icon from '../components/Icon.jsx';
-import { CATEGORY_LABELS, formatPrice } from '../lib/format.js';
+import { CATEGORY_LABELS, formatPrice, isNewArrival } from '../lib/format.js';
 import { AVATAR_WIDTHS, HERO_WIDTHS, PRODUCT_WIDTHS, webpSrcSet } from '../lib/images.js';
 import { sortProducts } from '../lib/search.js';
 import { useReveal } from '../lib/useReveal.js';
@@ -102,7 +102,7 @@ function FeaturedCarousel({ products }) {
 
 export default function Home() {
   const { config, products, testimonials, loadTestimonials } = useCatalog();
-  useReveal();
+  useReveal([products.length, testimonials.length]);
 
   useEffect(() => {
     document.title = 'Lumen Prints — Generative art prints';
@@ -187,7 +187,7 @@ export default function Home() {
           <div className="row g-4" data-testid="new-arrivals">
             {newest.map((p) => (
               <div className="col-6 col-lg-3" key={p.id}>
-                <ProductCard product={p} />
+                <ProductCard product={p} isNew={isNewArrival(p, products)} />
               </div>
             ))}
           </div>

@@ -1,11 +1,12 @@
 import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { useCartActions } from '../context/AppContext.jsx';
+import { useCartActions, useCatalog } from '../context/AppContext.jsx';
 import ProductCard from '../components/ProductCard.jsx';
 import Stars from '../components/Stars.jsx';
 import Icon from '../components/Icon.jsx';
 import NotFound from './NotFound.jsx';
-import { CATEGORY_LABELS, SIZE_LABELS, formatPrice, longDate, shortDate, timeAgo } from '../lib/format.js';
+import { consumeBootstrappedProduct } from '../lib/bootstrap.js';
+import { CATEGORY_LABELS, SIZE_LABELS, formatPrice, isNewArrival, longDate, shortDate, timeAgo } from '../lib/format.js';
 import { PRODUCT_WIDTHS, ROOM_WIDTHS, webpSrcSet, webpVariant } from '../lib/images.js';
 import { useReveal } from '../lib/useReveal.js';
 
@@ -223,23 +224,34 @@ const ReviewItem = memo(function ReviewItem({ review, getFormattedDate }) {
 export default function Product() {
   const { slug } = useParams();
   const { addToCart } = useCartActions();
-  const [product, setProduct] = useState(undefined);
+  const { products } = useCatalog();
+  const [product, setProduct] = useState(() => consumeBootstrappedProduct(slug));
   const [size, setSize] = useState('A4');
   const [quantity, setQuantity] = useState(1);
   const [showAll, setShowAll] = useState(false);
   const [roomPreviewReady, setRoomPreviewReady] = useState(false);
   const mainImgRef = useRef(null);
-  useReveal();
+  const prevSlugRef = useRef(slug);
+  useReveal([product?.id, showAll]);
 
   useEffect(() => {
-    setProduct(undefined);
-    setSize('A4');
-    setQuantity(1);
-    setShowAll(false);
-    setRoomPreviewReady(false);
+    let cancelled = false;
+    if (prevSlugRef.current !== slug) {
+      prevSlugRef.current = slug;
+      setProduct(undefined);
+      setSize('A4');
+      setQuantity(1);
+      setShowAll(false);
+      setRoomPreviewReady(false);
+    }
     fetch(`/api/products/${slug}`)
       .then((r) => (r.ok ? r.json() : null))
-      .then(setProduct);
+      .then((data) => {
+        if (!cancelled) setProduct(data);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [slug]);
 
   useEffect(() => {
@@ -468,7 +480,7 @@ export default function Product() {
         <div className="row g-4" data-testid="related-products">
           {product.related.map((p) => (
             <div className="col-6 col-lg-3" key={p.id}>
-              <ProductCard product={p} />
+              <ProductCard product={p} isNew={isNewArrival(p, products)} />
             </div>
           ))}
         </div>

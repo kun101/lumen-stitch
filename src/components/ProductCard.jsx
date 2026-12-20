@@ -1,14 +1,11 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { useCatalog } from '../context/AppContext.jsx';
-import { formatPrice, isNewArrival } from '../lib/format.js';
+import { formatPrice } from '../lib/format.js';
 import { PRODUCT_WIDTHS, webpSrcSet } from '../lib/images.js';
 import Stars from './Stars.jsx';
 
-const ProductCard = React.memo(function ProductCard({ product }) {
-  const { products } = useCatalog();
+const ProductCard = React.memo(function ProductCard({ product, isNew = false }) {
   if (!product) return null;
-  const isNew = Array.isArray(products) && products.length > 0 && isNewArrival(product, products);
   return (
     <article className="product-card reveal" data-testid="product-card" data-slug={product.slug}>
       <Link to={`/product/${product.slug}`} className="product-card-link">

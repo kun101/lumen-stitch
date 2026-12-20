@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { trackEvent } from '../lib/analytics.js';
+import { getBootstrappedConfig } from '../lib/bootstrap.js';
 
 const CatalogContext = createContext(null);
 const CartStateContext = createContext(null);
@@ -24,7 +25,7 @@ function readCart() {
 }
 
 export function CatalogProvider({ children }) {
-  const [config, setConfig] = useState(null);
+  const [config, setConfig] = useState(getBootstrappedConfig);
   const [products, setProducts] = useState([]);
   const [productsLoaded, setProductsLoaded] = useState(false);
   const [testimonials, setTestimonials] = useState([]);

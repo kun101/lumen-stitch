@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { promisify } from 'node:util';
 import zlib from 'node:zlib';
 
 const COMPRESSIBLE_EXTENSIONS = new Set([
@@ -215,83 +216,318 @@ export function createPrecompressedStaticMiddleware(distDir) {
   };
 }
 
-/**
- * Serves the SPA index.html fallback using async stat-validated caching,
- * returning precompressed .br/.gz sidecar buffers when accepted and present.
- */
-export function createSpaFallbackHandler(distDir, { htmlCache, fsPromises = fs.promises } = {}) {
-  const htmlPath = path.join(distDir, 'index.html');
-  const sidecarCache = new Map();
+const brotliCompressAsync = promisify(zlib.brotliCompress);
+const gzipAsync = promisify(zlib.gzip);
 
-  async function getSidecarEntry(filePath, encoding) {
-    let stats;
+const HERO_WIDTHS = [800, 1200, 1600, 2400];
+const PRODUCT_WIDTHS = [400, 640, 800, 1200];
+const HERO_SIZES = '100vw';
+const PRODUCT_SIZES = '(max-width: 991px) calc(100vw - 104px), 1200px';
+const PNG_RE = /\.png$/i;
+
+const PRELOAD_START_MARKER = '<!--route-preloads:start-->';
+const PRELOAD_END_MARKER = '<!--route-preloads:end-->';
+const BOOTSTRAP_START_MARKER = '<!--route-bootstrap:start-->';
+const BOOTSTRAP_END_MARKER = '<!--route-bootstrap:end-->';
+
+const HTML_ESCAPE_RE = /[<>&\u2028\u2029]/g;
+const HTML_ESCAPE_MAP = {
+  '<': '\\u003c',
+  '>': '\\u003e',
+  '&': '\\u0026',
+  '\u2028': '\\u2028',
+  '\u2029': '\\u2029',
+};
+
+/**
+ * Safely serialize a value to JSON for embedding inside an HTML <script> tag.
+ * Escapes <, >, &, U+2028, and U+2029 to prevent XSS / script breakout.
+ */
+export function escapeJsonForHtml(value) {
+  return JSON.stringify(value).replace(HTML_ESCAPE_RE, (ch) => HTML_ESCAPE_MAP[ch]);
+}
+
+function escapeAttr(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+export function buildWebpPreloadTag(pngPath, widths, defaultWidth, sizes) {
+  if (!pngPath || !PNG_RE.test(pngPath)) return '';
+  const href = pngPath.replace(PNG_RE, `-${defaultWidth}w.webp`);
+  const srcset = widths.map((w) => `${pngPath.replace(PNG_RE, `-${w}w.webp`)} ${w}w`).join(', ');
+  return `<link rel="preload" as="image" type="image/webp" href="${escapeAttr(href)}" imagesrcset="${escapeAttr(srcset)}" imagesizes="${escapeAttr(sizes)}" fetchpriority="high" />`;
+}
+
+export function collectModulePreloads(manifest, entryKey) {
+  if (!manifest || !entryKey || !manifest[entryKey]) return [];
+  const seenKeys = new Set();
+  const files = [];
+
+  function visit(key) {
+    if (seenKeys.has(key)) return;
+    seenKeys.add(key);
+    const chunk = manifest[key];
+    if (!chunk || chunk.isEntry) return;
+    if (chunk.file && chunk.file.endsWith('.js')) {
+      files.push('/' + chunk.file.replace(/^\/+/, ''));
+    }
+    if (Array.isArray(chunk.imports)) {
+      for (const imp of chunk.imports) {
+        visit(imp);
+      }
+    }
+  }
+
+  visit(entryKey);
+  return files;
+}
+
+export function buildHomeHeadTags(manifest, heroImage = '/images/hero.png') {
+  const headTags = [];
+  const heroPreload = buildWebpPreloadTag(heroImage, HERO_WIDTHS, 800, HERO_SIZES);
+  if (heroPreload) headTags.push(heroPreload);
+  const modulePreloads = collectModulePreloads(manifest, 'src/pages/Home.jsx');
+  for (const href of modulePreloads) {
+    headTags.push(`<link rel="modulepreload" crossorigin href="${escapeAttr(href)}" />`);
+  }
+  return headTags;
+}
+
+function replaceMarkerRegion(html, startMarker, endMarker, innerContent) {
+  const startIdx = html.indexOf(startMarker);
+  if (startIdx === -1) return html;
+  const endIdx = html.indexOf(endMarker, startIdx + startMarker.length);
+  if (endIdx === -1) return html;
+  const replacement = innerContent
+    ? `${startMarker}\n    ${innerContent}\n    ${endMarker}`
+    : `${startMarker}${endMarker}`;
+  return html.slice(0, startIdx) + replacement + html.slice(endIdx + endMarker.length);
+}
+
+export function injectRouteHints(baseHtml, { headTags, bootstrapData }) {
+  let html = baseHtml;
+  const headInner = headTags.length ? headTags.join('\n    ') : '';
+  html = replaceMarkerRegion(html, PRELOAD_START_MARKER, PRELOAD_END_MARKER, headInner);
+
+  const bootstrapInner = bootstrapData !== null && bootstrapData !== undefined
+    ? `<script id="__LUMEN_BOOTSTRAP__" type="application/json">${escapeJsonForHtml(bootstrapData)}</script>`
+    : '';
+  html = replaceMarkerRegion(html, BOOTSTRAP_START_MARKER, BOOTSTRAP_END_MARKER, bootstrapInner);
+
+  return html;
+}
+
+/**
+ * Serves the SPA index.html fallback with route-aware image preloads, lazy chunk
+ * modulepreloads, XSS-safe inline bootstrap JSON, tiered Cache-Control: no-cache,
+ * encoding-specific weak ETag / 304 revalidation, and in-memory Brotli/gzip caching
+ * validated against file stats and server data freshness.
+ */
+export function createSpaFallbackHandler(distDir, { htmlCache, fsPromises = fs.promises, apiRouter } = {}) {
+  const htmlPath = path.join(distDir, 'index.html');
+  const manifestPath = path.join(distDir, 'manifest.json');
+  const routeCache = new Map();
+
+  async function readBaseHtml() {
+    return htmlCache ? htmlCache.get(htmlPath) : fsPromises.readFile(htmlPath, 'utf8');
+  }
+
+  async function readManifest() {
     try {
-      stats = await fsPromises.stat(filePath);
+      return htmlCache
+        ? await htmlCache.get(manifestPath, JSON.parse)
+        : JSON.parse(await fsPromises.readFile(manifestPath, 'utf8'));
     } catch (err) {
       if (err && err.code === 'ENOENT') return null;
       throw err;
     }
+  }
 
-    const cached = sidecarCache.get(filePath);
-    if (
-      cached &&
-      cached.mtimeMs === stats.mtimeMs &&
-      cached.ctimeMs === stats.ctimeMs &&
-      cached.size === stats.size &&
-      cached.ino === stats.ino
-    ) {
-      return cached;
+  async function resolveRoute(reqPath) {
+    const cleanPath = reqPath.length > 1 ? reqPath.replace(/\/+$/, '') : reqPath;
+    const config = typeof apiRouter?.getConfig === 'function' ? apiRouter.getConfig() : null;
+
+    if (cleanPath === '/') {
+      const heroImage = config?.hero?.image || '/images/hero.png';
+      return {
+        cacheKey: '/',
+        entryKey: 'src/pages/Home.jsx',
+        imagePreload: buildWebpPreloadTag(heroImage, HERO_WIDTHS, 800, HERO_SIZES),
+        bootstrapData: config ? { config } : null,
+        productsRef: null,
+        reviewsIndexRef: null,
+      };
     }
 
-    const buf = await fsPromises.readFile(filePath);
-    const entry = {
-      mtimeMs: stats.mtimeMs,
-      ctimeMs: stats.ctimeMs,
-      size: stats.size,
-      ino: stats.ino,
-      buf,
-      etag: computeWeakEtag(buf, encoding),
+    if (cleanPath === '/shop') {
+      return {
+        cacheKey: '/shop',
+        entryKey: 'src/pages/Shop.jsx',
+        imagePreload: '',
+        bootstrapData: config ? { config } : null,
+        productsRef: null,
+        reviewsIndexRef: null,
+      };
+    }
+
+    if (cleanPath === '/cart') {
+      return {
+        cacheKey: '/cart',
+        entryKey: 'src/pages/Cart.jsx',
+        imagePreload: '',
+        bootstrapData: config ? { config } : null,
+        productsRef: null,
+        reviewsIndexRef: null,
+      };
+    }
+
+    if (cleanPath.startsWith('/product/')) {
+      const rawSlug = cleanPath.slice('/product/'.length);
+      let slug = null;
+      if (rawSlug && !rawSlug.includes('/')) {
+        try {
+          slug = decodeURIComponent(rawSlug);
+        } catch {
+          slug = null;
+        }
+      }
+
+      if (slug && typeof apiRouter?.getProductBootstrap === 'function') {
+        const { product, productsRef, reviewsIndexRef } = await apiRouter.getProductBootstrap(slug);
+        if (product) {
+          return {
+            cacheKey: `/product/${product.slug}`,
+            entryKey: 'src/pages/Product.jsx',
+            imagePreload: buildWebpPreloadTag(product.image, PRODUCT_WIDTHS, 800, PRODUCT_SIZES),
+            bootstrapData: { ...(config ? { config } : {}), productSlug: product.slug, product },
+            productsRef,
+            reviewsIndexRef,
+          };
+        }
+        return {
+          cacheKey: '/product/__not_found__',
+          entryKey: 'src/pages/Product.jsx',
+          imagePreload: '',
+          bootstrapData: config ? { config } : null,
+          productsRef,
+          reviewsIndexRef,
+        };
+      }
+
+      return {
+        cacheKey: '/product/__not_found__',
+        entryKey: 'src/pages/Product.jsx',
+        imagePreload: '',
+        bootstrapData: config ? { config } : null,
+        productsRef: null,
+        reviewsIndexRef: null,
+      };
+    }
+
+    return {
+      cacheKey: '/__fallback__',
+      entryKey: 'src/pages/NotFound.jsx',
+      imagePreload: '',
+      bootstrapData: config ? { config } : null,
+      productsRef: null,
+      reviewsIndexRef: null,
     };
-    sidecarCache.set(filePath, entry);
-    return entry;
+  }
+
+  async function getEncodedVariant(entry, encoding) {
+    if (encoding === 'br') {
+      if (!entry.brBuf) {
+        entry.brBuf = await brotliCompressAsync(entry.rawBuf, {
+          params: {
+            [zlib.constants.BROTLI_PARAM_QUALITY]: 4,
+            [zlib.constants.BROTLI_PARAM_MODE]: zlib.constants.BROTLI_MODE_TEXT,
+            [zlib.constants.BROTLI_PARAM_SIZE_HINT]: entry.rawBuf.length,
+          },
+        });
+        entry.brEtag = computeWeakEtag(entry.brBuf, 'br');
+      }
+      return { buf: entry.brBuf, etag: entry.brEtag };
+    }
+    if (encoding === 'gzip') {
+      if (!entry.gzBuf) {
+        entry.gzBuf = await gzipAsync(entry.rawBuf, { level: 6 });
+        entry.gzEtag = computeWeakEtag(entry.gzBuf, 'gzip');
+      }
+      return { buf: entry.gzBuf, etag: entry.gzEtag };
+    }
+    return { buf: entry.rawBuf, etag: entry.rawEtag };
   }
 
   return async function spaFallback(req, res) {
+    const [baseHtml, manifest, route] = await Promise.all([
+      readBaseHtml(),
+      readManifest(),
+      resolveRoute(req.path),
+    ]);
+
+    let entry = routeCache.get(route.cacheKey);
+    if (
+      !entry ||
+      entry.baseHtml !== baseHtml ||
+      entry.manifest !== manifest ||
+      entry.productsRef !== route.productsRef ||
+      entry.reviewsIndexRef !== route.reviewsIndexRef
+    ) {
+      const headTags = [];
+      if (route.imagePreload) {
+        headTags.push(route.imagePreload);
+      }
+      const modulePreloads = collectModulePreloads(manifest, route.entryKey);
+      for (const href of modulePreloads) {
+        headTags.push(`<link rel="modulepreload" crossorigin href="${escapeAttr(href)}" />`);
+      }
+
+      const html = injectRouteHints(baseHtml, {
+        headTags,
+        bootstrapData: route.bootstrapData,
+      });
+
+      const rawBuf = Buffer.from(html, 'utf8');
+      entry = {
+        baseHtml,
+        manifest,
+        productsRef: route.productsRef,
+        reviewsIndexRef: route.reviewsIndexRef,
+        rawBuf,
+        rawEtag: computeWeakEtag(rawBuf, null),
+        brBuf: null,
+        brEtag: null,
+        gzBuf: null,
+        gzEtag: null,
+      };
+      routeCache.set(route.cacheKey, entry);
+    }
+
     res.setHeader('Cache-Control', CACHE_CONTROL_REVALIDATE);
     res.vary('Accept-Encoding');
 
     const encoding = negotiateEncoding(req.headers['accept-encoding']);
-    if (encoding === 'br') {
-      const brEntry = await getSidecarEntry(`${htmlPath}.br`, 'br');
-      if (brEntry) {
-        res.setHeader('ETag', brEntry.etag);
-        if (req.fresh) {
-          return sendNotModified(res);
-        }
-        res.type('html');
-        res.setHeader('Content-Encoding', 'br');
-        res.setHeader('Content-Length', brEntry.buf.length);
-        if (req.method === 'HEAD') return res.end();
-        return res.send(brEntry.buf);
-      }
-    } else if (encoding === 'gzip') {
-      const gzEntry = await getSidecarEntry(`${htmlPath}.gz`, 'gzip');
-      if (gzEntry) {
-        res.setHeader('ETag', gzEntry.etag);
-        if (req.fresh) {
-          return sendNotModified(res);
-        }
-        res.type('html');
-        res.setHeader('Content-Encoding', 'gzip');
-        res.setHeader('Content-Length', gzEntry.buf.length);
-        if (req.method === 'HEAD') return res.end();
-        return res.send(gzEntry.buf);
-      }
+    const { buf, etag } = await getEncodedVariant(entry, encoding);
+    res.setHeader('ETag', etag);
+
+    if (req.fresh) {
+      return sendNotModified(res);
     }
 
-    const html = htmlCache ? await htmlCache.get(htmlPath) : await fsPromises.readFile(htmlPath, 'utf8');
-    res.type('html');
-    return res.send(html);
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    if (encoding) {
+      res.setHeader('Content-Encoding', encoding);
+    }
+    res.setHeader('Content-Length', buf.length);
+
+    if (req.method === 'HEAD') {
+      return res.end();
+    }
+    return res.send(buf);
   };
 }
 
