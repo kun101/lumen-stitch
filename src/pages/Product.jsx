@@ -231,7 +231,7 @@ export default function Product() {
   const [roomPreviewReady, setRoomPreviewReady] = useState(false);
   const mainImgRef = useRef(null);
   const prevSlugRef = useRef(slug);
-  useReveal();
+  useReveal([product?.id, showAll]);
 
   useEffect(() => {
     let cancelled = false;
