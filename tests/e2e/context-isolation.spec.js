@@ -56,7 +56,7 @@ function createIsolationHarnessPlugin() {
   const resolvedEntry = path.resolve(process.cwd(), '__context-isolation-entry__.jsx');
 
   const entryCode = `
-import React, { Profiler, useState } from 'react';
+import React, { memo, useState } from 'react';
 import ReactDOM from 'react-dom/client';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { AppProvider, useCatalog } from '/src/context/AppContext.jsx';
@@ -73,9 +73,20 @@ window.__resetRenders = () => {
   window.__renders = {};
 };
 
-function onRender(id) {
-  window.__renders[id] = (window.__renders[id] || 0) + 1;
+function trackComponent(id, Component) {
+  function Tracked(props) {
+    window.__renders[id] = (window.__renders[id] || 0) + 1;
+    return Component(props);
+  }
+  Tracked.displayName = \`Tracked(\${id})\`;
+  return Tracked;
 }
+
+const TrackedPromoBanner = trackComponent('PromoBanner', PromoBanner);
+const TrackedHeader = trackComponent('Header', Header);
+const TrackedProduct = trackComponent('Product', Product);
+const TrackedToast = trackComponent('Toast', Toast);
+const TrackedProductCard = memo(trackComponent('MemoProductCard', ProductCard.type));
 
 function CatalogSpy() {
   const { products } = useCatalog();
@@ -91,11 +102,7 @@ function MemoCardHarness() {
       <button type="button" data-testid="rerender-parent" onClick={() => setTick((t) => t + 1)}>
         Tick {tick}
       </button>
-      {products[0] && (
-        <Profiler id="MemoProductCard" onRender={onRender}>
-          <ProductCard product={products[0]} />
-        </Profiler>
-      )}
+      {products[0] && <TrackedProductCard product={products[0]} />}
     </div>
   );
 }
@@ -106,30 +113,17 @@ function HarnessApp() {
   return (
     <MemoryRouter initialEntries={[initialRoute]}>
       <AppProvider>
-        <Profiler id="PromoBanner" onRender={onRender}>
-          <PromoBanner />
-        </Profiler>
-        <Profiler id="Header" onRender={onRender}>
-          <Header />
-        </Profiler>
+        <TrackedPromoBanner />
+        <TrackedHeader />
         <CatalogSpy />
         <MemoCardHarness />
         <main>
           <Routes>
             <Route path="/" element={<Home />} />
-            <Route
-              path="/product/:slug"
-              element={
-                <Profiler id="Product" onRender={onRender}>
-                  <Product />
-                </Profiler>
-              }
-            />
+            <Route path="/product/:slug" element={<TrackedProduct />} />
           </Routes>
         </main>
-        <Profiler id="Toast" onRender={onRender}>
-          <Toast />
-        </Profiler>
+        <TrackedToast />
       </AppProvider>
     </MemoryRouter>
   );
@@ -346,7 +340,7 @@ test.describe('React render isolation across Catalog, Cart, and Toast contexts',
     await expect(page.getByTestId('product-title')).toHaveText('Amber Bloom');
     await expect(page.getByTestId('catalog-spy')).toHaveText('8');
 
-    // Positive control: changing size on Product does re-render Product (confirming Profiler tracks it).
+    // Positive control: changing size on Product does re-render Product (confirming tracking works).
     await page.evaluate(() => window.__resetRenders());
     await page.getByTestId('size-A3').click();
     await expect(page.getByTestId('size-A3')).toHaveAttribute('aria-pressed', 'true');
@@ -361,6 +355,7 @@ test.describe('React render isolation across Catalog, Cart, and Toast contexts',
 
     const afterAdd = await page.evaluate(() => window.__renders);
     expect(afterAdd.Header).toBeGreaterThanOrEqual(1);
+    expect(afterAdd.Toast).toBeGreaterThanOrEqual(1);
     expect(afterAdd.Product || 0).toBe(0);
     expect(afterAdd.PromoBanner || 0).toBe(0);
     expect(afterAdd.CatalogSpy || 0).toBe(0);
@@ -372,6 +367,7 @@ test.describe('React render isolation across Catalog, Cart, and Toast contexts',
     await expect(page.getByTestId('toast')).toHaveCount(0);
 
     const afterToastClear = await page.evaluate(() => window.__renders);
+    expect(afterToastClear.Toast).toBeGreaterThanOrEqual(1);
     expect(afterToastClear.Product || 0).toBe(0);
     expect(afterToastClear.Header || 0).toBe(0);
     expect(afterToastClear.PromoBanner || 0).toBe(0);
