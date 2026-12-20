@@ -233,6 +233,7 @@ export default function Product() {
             height={1300}
             loading="lazy"
             decoding="async"
+            fetchPriority="low"
             className="room-bg"
           />
           <div className="room-frame">
@@ -245,6 +246,7 @@ export default function Product() {
               height={product.imageHeight || 1200}
               loading="lazy"
               decoding="async"
+              fetchPriority="low"
             />
           </div>
         </div>
