@@ -5,6 +5,7 @@ import ProductCard from '../components/ProductCard.jsx';
 import Stars from '../components/Stars.jsx';
 import Icon from '../components/Icon.jsx';
 import NotFound from './NotFound.jsx';
+import { consumeBootstrappedProduct } from '../lib/bootstrap.js';
 import { CATEGORY_LABELS, SIZE_LABELS, formatPrice, longDate, shortDate, timeAgo } from '../lib/format.js';
 import { PRODUCT_WIDTHS, ROOM_WIDTHS, webpSrcSet, webpVariant } from '../lib/images.js';
 import { useReveal } from '../lib/useReveal.js';
@@ -223,23 +224,33 @@ const ReviewItem = memo(function ReviewItem({ review, getFormattedDate }) {
 export default function Product() {
   const { slug } = useParams();
   const { addToCart } = useApp();
-  const [product, setProduct] = useState(undefined);
+  const [product, setProduct] = useState(() => consumeBootstrappedProduct(slug));
   const [size, setSize] = useState('A4');
   const [quantity, setQuantity] = useState(1);
   const [showAll, setShowAll] = useState(false);
   const [roomPreviewReady, setRoomPreviewReady] = useState(false);
   const mainImgRef = useRef(null);
+  const prevSlugRef = useRef(slug);
   useReveal([product?.id, showAll]);
 
   useEffect(() => {
-    setProduct(undefined);
-    setSize('A4');
-    setQuantity(1);
-    setShowAll(false);
-    setRoomPreviewReady(false);
+    let cancelled = false;
+    if (prevSlugRef.current !== slug) {
+      prevSlugRef.current = slug;
+      setProduct(undefined);
+      setSize('A4');
+      setQuantity(1);
+      setShowAll(false);
+      setRoomPreviewReady(false);
+    }
     fetch(`/api/products/${slug}`)
       .then((r) => (r.ok ? r.json() : null))
-      .then(setProduct);
+      .then((data) => {
+        if (!cancelled) setProduct(data);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [slug]);
 
   useEffect(() => {
