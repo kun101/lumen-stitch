@@ -31,8 +31,12 @@ test('shop page reveals .reveal product cards initially and after filtering/sort
 
   // Clear search, filter by category, and sort.
   await page.getByTestId('search-input').fill('');
-  await page.getByTestId('category-abstract').check();
+  await expect(page.getByTestId('results-count')).toHaveText('36 prints');
+  await page.getByTestId('category-abstract').click();
+  await expect(page.getByTestId('category-abstract')).toBeChecked();
+  await expect(page.getByTestId('results-count')).not.toHaveText('36 prints');
   await page.getByTestId('sort-select').selectOption('newest');
+  await expect(page.getByTestId('sort-select')).toHaveValue('newest');
   await expect(page.getByTestId('product-grid').getByTestId('product-card').first()).toHaveClass(/is-visible/);
 });
 
