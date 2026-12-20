@@ -194,6 +194,21 @@ export function createApiRouter({ dataDir = DATA, fsPromises, onWordVector, onRe
   }
 
   const router = Router();
+  router.use((req, res, next) => {
+    if (req.method === 'GET' || req.method === 'HEAD') {
+      res.setHeader('Cache-Control', 'no-cache');
+    } else {
+      res.setHeader('Cache-Control', 'no-store');
+    }
+    const originalWriteHead = res.writeHead;
+    res.writeHead = function writeHeadWithApiErrorNoStore(statusCode, ...args) {
+      if (statusCode >= 400) {
+        this.setHeader('Cache-Control', 'no-store');
+      }
+      return originalWriteHead.call(this, statusCode, ...args);
+    };
+    next();
+  });
   router.use(express.json({ limit: '1mb' }));
 
   // ---------------------------------------------------------------------------
