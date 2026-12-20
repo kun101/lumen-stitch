@@ -54,7 +54,7 @@ function FeaturedCarousel({ products }) {
                 <img
                   src={p.image}
                   srcSet={webpSrcSet(p.image, PRODUCT_WIDTHS)}
-                  sizes="(max-width: 767px) 100vw, 50vw"
+                  sizes="(max-width: 767px) calc(100vw - 24px), 1200px"
                   alt={p.title}
                   width={p.imageWidth || 1200}
                   height={p.imageHeight || 1200}
@@ -140,7 +140,7 @@ export default function Home() {
                     <img
                       src={c.cover.image}
                       srcSet={webpSrcSet(c.cover.image, PRODUCT_WIDTHS)}
-                      sizes="(max-width: 767px) 100vw, 33vw"
+                      sizes="(max-width: 767px) calc(100vw - 24px), 800px"
                       alt=""
                       width={c.cover.imageWidth || 1200}
                       height={c.cover.imageHeight || 1200}
