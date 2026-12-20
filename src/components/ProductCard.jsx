@@ -16,12 +16,13 @@ const ProductCard = React.memo(function ProductCard({ product }) {
           <img
             src={product.image}
             srcSet={webpSrcSet(product.image, PRODUCT_WIDTHS)}
-            sizes="(max-width: 767px) 50vw, (max-width: 991px) 33vw, 25vw"
+            sizes="(max-width: 767px) 50vw, (max-width: 991px) 600px, 600px"
             alt={product.title}
             width={product.imageWidth || 1200}
             height={product.imageHeight || 1200}
             loading="lazy"
             decoding="async"
+            fetchPriority="low"
             data-testid="product-image"
           />
           {isNew && <span className="badge-new">New</span>}

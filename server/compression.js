@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
@@ -12,6 +13,46 @@ const COMPRESSIBLE_EXTENSIONS = new Set([
 ]);
 
 const COMPRESSIBLE_CONTENT_TYPE_RE = /^(?:application\/(?:json|javascript|xml)|text\/|image\/svg\+xml)/i;
+
+const CACHE_CONTROL_IMMUTABLE = 'public, max-age=31536000, immutable';
+const CACHE_CONTROL_STATIC = 'public, max-age=86400';
+const CACHE_CONTROL_REVALIDATE = 'no-cache';
+
+const UNHASHED_STATIC_PREFIXES = ['/images/', '/fonts/', '/vendor/', '/css/'];
+
+/**
+ * Returns the tiered Cache-Control header for a static asset path under dist/.
+ */
+export function getStaticCacheControl(urlPath) {
+  if (urlPath.startsWith('/assets/')) {
+    return CACHE_CONTROL_IMMUTABLE;
+  }
+  for (let i = 0; i < UNHASHED_STATIC_PREFIXES.length; i++) {
+    if (urlPath.startsWith(UNHASHED_STATIC_PREFIXES[i])) {
+      return CACHE_CONTROL_STATIC;
+    }
+  }
+  return CACHE_CONTROL_REVALIDATE;
+}
+
+function computeWeakEtag(buf, encoding) {
+  const hash = crypto.createHash('sha256').update(buf).digest('base64url').slice(0, 27);
+  const suffix = encoding ? `-${encoding}` : '';
+  return `W/"${buf.length.toString(16)}-${hash}${suffix}"`;
+}
+
+function computeStatWeakEtag(stats, encoding) {
+  const suffix = encoding ? `-${encoding}` : '';
+  return `W/"${stats.size.toString(16)}-${Math.trunc(stats.mtimeMs).toString(16)}${suffix}"`;
+}
+
+function sendNotModified(res) {
+  res.removeHeader('Content-Type');
+  res.removeHeader('Content-Length');
+  res.removeHeader('Transfer-Encoding');
+  res.removeHeader('Content-Encoding');
+  return res.status(304).end();
+}
 
 /**
  * Negotiate best supported encoding ('br', 'gzip', or null) from Accept-Encoding.
@@ -81,8 +122,26 @@ function scanPrecompressedFiles(distDir) {
         const relPath = '/' + path.relative(distDir, fullPath).split(path.sep).join('/');
         const brPath = `${fullPath}.br`;
         const gzPath = `${fullPath}.gz`;
-        const br = fs.existsSync(brPath) ? { filePath: brPath, size: fs.statSync(brPath).size } : null;
-        const gz = fs.existsSync(gzPath) ? { filePath: gzPath, size: fs.statSync(gzPath).size } : null;
+        let br = null;
+        if (fs.existsSync(brPath)) {
+          const stat = fs.statSync(brPath);
+          br = {
+            filePath: brPath,
+            size: stat.size,
+            lastModified: stat.mtime.toUTCString(),
+            etag: computeStatWeakEtag(stat, 'br'),
+          };
+        }
+        let gz = null;
+        if (fs.existsSync(gzPath)) {
+          const stat = fs.statSync(gzPath);
+          gz = {
+            filePath: gzPath,
+            size: stat.size,
+            lastModified: stat.mtime.toUTCString(),
+            etag: computeStatWeakEtag(stat, 'gzip'),
+          };
+        }
         index.set(relPath, { br, gz });
       }
     }
@@ -128,6 +187,14 @@ export function createPrecompressedStaticMiddleware(distDir) {
     const variant = encoding === 'br' ? entry.br : encoding === 'gzip' ? entry.gz : null;
     if (!variant) return next();
 
+    res.setHeader('Cache-Control', getStaticCacheControl(decodedPath));
+    res.setHeader('ETag', variant.etag);
+    res.setHeader('Last-Modified', variant.lastModified);
+
+    if (req.fresh) {
+      return sendNotModified(res);
+    }
+
     res.type(path.extname(decodedPath));
     res.setHeader('Content-Encoding', encoding);
     res.setHeader('Content-Length', variant.size);
@@ -156,7 +223,7 @@ export function createSpaFallbackHandler(distDir, { htmlCache, fsPromises = fs.p
   const htmlPath = path.join(distDir, 'index.html');
   const sidecarCache = new Map();
 
-  async function getSidecarBuffer(filePath) {
+  async function getSidecarEntry(filePath, encoding) {
     let stats;
     try {
       stats = await fsPromises.stat(filePath);
@@ -173,42 +240,57 @@ export function createSpaFallbackHandler(distDir, { htmlCache, fsPromises = fs.p
       cached.size === stats.size &&
       cached.ino === stats.ino
     ) {
-      return cached.buf;
+      return cached;
     }
 
     const buf = await fsPromises.readFile(filePath);
-    sidecarCache.set(filePath, {
+    const entry = {
       mtimeMs: stats.mtimeMs,
       ctimeMs: stats.ctimeMs,
       size: stats.size,
       ino: stats.ino,
       buf,
-    });
-    return buf;
+      etag: computeWeakEtag(buf, encoding),
+    };
+    sidecarCache.set(filePath, entry);
+    return entry;
   }
 
   return async function spaFallback(req, res) {
+    res.setHeader('Cache-Control', CACHE_CONTROL_REVALIDATE);
     res.vary('Accept-Encoding');
-    res.type('html');
 
     const encoding = negotiateEncoding(req.headers['accept-encoding']);
     if (encoding === 'br') {
-      const brBuf = await getSidecarBuffer(`${htmlPath}.br`);
-      if (brBuf) {
+      const brEntry = await getSidecarEntry(`${htmlPath}.br`, 'br');
+      if (brEntry) {
+        res.setHeader('ETag', brEntry.etag);
+        if (req.fresh) {
+          return sendNotModified(res);
+        }
+        res.type('html');
         res.setHeader('Content-Encoding', 'br');
-        res.setHeader('Content-Length', brBuf.length);
-        return res.send(brBuf);
+        res.setHeader('Content-Length', brEntry.buf.length);
+        if (req.method === 'HEAD') return res.end();
+        return res.send(brEntry.buf);
       }
     } else if (encoding === 'gzip') {
-      const gzBuf = await getSidecarBuffer(`${htmlPath}.gz`);
-      if (gzBuf) {
+      const gzEntry = await getSidecarEntry(`${htmlPath}.gz`, 'gzip');
+      if (gzEntry) {
+        res.setHeader('ETag', gzEntry.etag);
+        if (req.fresh) {
+          return sendNotModified(res);
+        }
+        res.type('html');
         res.setHeader('Content-Encoding', 'gzip');
-        res.setHeader('Content-Length', gzBuf.length);
-        return res.send(gzBuf);
+        res.setHeader('Content-Length', gzEntry.buf.length);
+        if (req.method === 'HEAD') return res.end();
+        return res.send(gzEntry.buf);
       }
     }
 
     const html = htmlCache ? await htmlCache.get(htmlPath) : await fsPromises.readFile(htmlPath, 'utf8');
+    res.type('html');
     return res.send(html);
   };
 }
@@ -261,6 +343,15 @@ export function createDynamicApiCompressionMiddleware({ threshold = 1024 } = {})
       const encoding = negotiateEncoding(req.headers['accept-encoding']);
       if (!encoding) {
         return originalSend(body);
+      }
+
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        if (!res.getHeader('ETag')) {
+          res.setHeader('ETag', computeWeakEtag(rawBuf, encoding));
+        }
+        if (req.fresh) {
+          return sendNotModified(res);
+        }
       }
 
       // Preserve '; charset=utf-8' when Express's res.json() passes a string to res.send().
