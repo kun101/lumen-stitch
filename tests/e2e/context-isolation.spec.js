@@ -302,12 +302,26 @@ test.describe('React render isolation across Catalog, Cart, and Toast contexts',
       setY(10);
       setY(30);
       setY(40);
+    });
+    await page.waitForTimeout(20);
+    expect((await page.evaluate(() => window.__renders)).Header || 0).toBe(0);
+
+    await page.evaluate(() => {
+      const setY = (y) => {
+        Object.defineProperty(window, 'scrollY', { value: y, configurable: true });
+        window.dispatchEvent(new Event('scroll'));
+      };
       setY(50);
       setY(120);
       setY(200);
-      setY(20);
     });
-    await page.waitForTimeout(50);
+    await expect(page.locator('header.site-header')).toHaveClass(/is-scrolled/);
+
+    await page.evaluate(() => {
+      Object.defineProperty(window, 'scrollY', { value: 20, configurable: true });
+      window.dispatchEvent(new Event('scroll'));
+    });
+    await expect(page.locator('header.site-header')).not.toHaveClass(/is-scrolled/);
 
     const afterScroll = await page.evaluate(() => window.__renders);
     // Header should only re-render on the two threshold crossings (<=40 -> >40 and >40 -> <=40).

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, NavLink } from 'react-router-dom';
 import { useCart } from '../context/AppContext.jsx';
 import { LOGO_WIDTHS, webpSrcSet } from '../lib/images.js';
@@ -7,9 +7,16 @@ import Icon from './Icon.jsx';
 export default function Header() {
   const { cart } = useCart();
   const [scrolled, setScrolled] = useState(() => typeof window !== 'undefined' && window.scrollY > 40);
+  const scrolledRef = useRef(scrolled);
 
   useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 40);
+    const onScroll = () => {
+      const next = window.scrollY > 40;
+      if (next !== scrolledRef.current) {
+        scrolledRef.current = next;
+        setScrolled(next);
+      }
+    };
     onScroll();
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => window.removeEventListener('scroll', onScroll);
