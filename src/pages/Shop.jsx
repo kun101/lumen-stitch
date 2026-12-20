@@ -47,8 +47,8 @@ export default function Shop() {
     setSearchInput(query);
   }, [query]);
 
-  const applyParamsUpdate = (mutate) => {
-    startTransition(() => {
+  const applyParamsUpdate = (mutate, { deferred = false } = {}) => {
+    const commit = () => {
       setParams(
         (prev) => {
           const next = new URLSearchParams(
@@ -59,22 +59,24 @@ export default function Shop() {
         },
         { replace: true },
       );
-    });
+    };
+    if (deferred) startTransition(commit);
+    else commit();
   };
 
-  const update = (changes) => {
+  const update = (changes, options) => {
     applyParamsUpdate((next) => {
       Object.entries(changes).forEach(([key, value]) => {
         if (!value || value === 'any' || value === 'featured') next.delete(key);
         else next.set(key, value);
       });
-    });
+    }, options);
   };
 
   const handleSearchChange = (value) => {
     setSearchInput(value);
     pendingQueriesRef.current.push(value);
-    update({ q: value });
+    update({ q: value }, { deferred: true });
   };
 
   const toggleCategory = (key) => {
