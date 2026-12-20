@@ -401,16 +401,17 @@ a {
 /* ---------- product cards ---------- */
 .product-card {
   position: relative;
-  top: 0;
   background: var(--card);
   border-radius: var(--radius);
   overflow: hidden;
   box-shadow: 0 1px 2px rgba(29, 27, 24, 0.06);
-  transition: top 0.3s ease, box-shadow 0.3s ease;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 360px;
+  transition: translate 0.3s ease, box-shadow 0.3s ease;
 }
 
 .product-card:hover {
-  top: -4px;
+  translate: 0 -4px;
   box-shadow: 0 16px 40px rgba(29, 27, 24, 0.12);
 }
 

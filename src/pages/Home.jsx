@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { useApp } from '../context/AppContext.jsx';
 import ProductCard from '../components/ProductCard.jsx';
 import Icon from '../components/Icon.jsx';
-import { CATEGORY_LABELS, formatPrice } from '../lib/format.js';
+import { CATEGORY_LABELS, formatPrice, isNewArrival } from '../lib/format.js';
 import { AVATAR_WIDTHS, HERO_WIDTHS, PRODUCT_WIDTHS, webpSrcSet } from '../lib/images.js';
 import { sortProducts } from '../lib/search.js';
 import { useReveal } from '../lib/useReveal.js';
@@ -174,7 +174,7 @@ export default function Home() {
           <div className="row g-4" data-testid="new-arrivals">
             {newest.map((p) => (
               <div className="col-6 col-lg-3" key={p.id}>
-                <ProductCard product={p} />
+                <ProductCard product={p} isNew={isNewArrival(p, products)} />
               </div>
             ))}
           </div>

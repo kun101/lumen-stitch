@@ -14,7 +14,7 @@ import ProductCard from '../components/ProductCard.jsx';
 import Stars from '../components/Stars.jsx';
 import Icon from '../components/Icon.jsx';
 import NotFound from './NotFound.jsx';
-import { CATEGORY_LABELS, SIZE_LABELS, formatPrice, longDate, shortDate, timeAgo } from '../lib/format.js';
+import { CATEGORY_LABELS, SIZE_LABELS, formatPrice, isNewArrival, longDate, shortDate, timeAgo } from '../lib/format.js';
 import { PRODUCT_WIDTHS, ROOM_WIDTHS, webpSrcSet } from '../lib/images.js';
 import { useReveal } from '../lib/useReveal.js';
 
@@ -84,7 +84,7 @@ function ReviewItem({ review }) {
 
 export default function Product() {
   const { slug } = useParams();
-  const { addToCart } = useApp();
+  const { addToCart, products } = useApp();
   const [product, setProduct] = useState(undefined);
   const [size, setSize] = useState('A4');
   const [quantity, setQuantity] = useState(1);
@@ -290,7 +290,7 @@ export default function Product() {
         <div className="row g-4" data-testid="related-products">
           {product.related.map((p) => (
             <div className="col-6 col-lg-3" key={p.id}>
-              <ProductCard product={p} />
+              <ProductCard product={p} isNew={isNewArrival(p, products)} />
             </div>
           ))}
         </div>
