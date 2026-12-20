@@ -9,7 +9,7 @@ import {
   LineElement,
   PointElement,
 } from 'chart.js';
-import { useApp } from '../context/AppContext.jsx';
+import { useCartActions } from '../context/AppContext.jsx';
 import ProductCard from '../components/ProductCard.jsx';
 import Stars from '../components/Stars.jsx';
 import Icon from '../components/Icon.jsx';
@@ -84,7 +84,7 @@ function ReviewItem({ review }) {
 
 export default function Product() {
   const { slug } = useParams();
-  const { addToCart } = useApp();
+  const { addToCart } = useCartActions();
   const [product, setProduct] = useState(undefined);
   const [size, setSize] = useState('A4');
   const [quantity, setQuantity] = useState(1);

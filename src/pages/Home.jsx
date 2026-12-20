@@ -1,6 +1,6 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useApp } from '../context/AppContext.jsx';
+import { useCatalog } from '../context/AppContext.jsx';
 import ProductCard from '../components/ProductCard.jsx';
 import Icon from '../components/Icon.jsx';
 import { CATEGORY_LABELS, formatPrice } from '../lib/format.js';
@@ -39,7 +39,14 @@ function Hero({ hero }) {
 }
 
 function FeaturedCarousel({ products }) {
-  const { slide, setSlide } = useApp();
+  const [slide, setSlide] = useState(0);
+
+  useEffect(() => {
+    if (!products.length) return undefined;
+    const id = setInterval(() => setSlide((s) => s + 1), 5000);
+    return () => clearInterval(id);
+  }, [products.length]);
+
   if (!products.length) {
     return <div className="featured-carousel" data-testid="featured-carousel" style={{ minHeight: '420px' }} />;
   }
@@ -93,7 +100,7 @@ function FeaturedCarousel({ products }) {
 }
 
 export default function Home() {
-  const { config, products, testimonials, loadTestimonials } = useApp();
+  const { config, products, testimonials, loadTestimonials } = useCatalog();
   useReveal();
 
   useEffect(() => {
@@ -104,14 +111,18 @@ export default function Home() {
     loadTestimonials();
   }, [loadTestimonials]);
 
-  const featured = products.filter((p) => p.featured);
-  const newest = sortProducts(products, 'newest').slice(0, 8);
-  const categories = Object.keys(CATEGORY_LABELS).map((key) => ({
-    key,
-    label: CATEGORY_LABELS[key],
-    cover: products.find((p) => p.category === key),
-    count: products.filter((p) => p.category === key).length,
-  }));
+  const featured = useMemo(() => products.filter((p) => p.featured), [products]);
+  const newest = useMemo(() => sortProducts(products, 'newest').slice(0, 8), [products]);
+  const categories = useMemo(
+    () =>
+      Object.keys(CATEGORY_LABELS).map((key) => ({
+        key,
+        label: CATEGORY_LABELS[key],
+        cover: products.find((p) => p.category === key),
+        count: products.filter((p) => p.category === key).length,
+      })),
+    [products],
+  );
 
   return (
     <>
